@@ -23,6 +23,12 @@ description and [docs/SPEC.md](docs/SPEC.md) for the design.
 | `Logistics.lua` | Auctionator shopping list, quotes, bank grab, vendor buying |
 | `UI*.lua`, `Options.lua` | Window, tabs, options panel |
 
+## Develop
+
+```
+./scripts/deploy.sh      # copy into WoW Forever's AddOns folder, then /reload
+```
+
 ## Tests
 
 ```
