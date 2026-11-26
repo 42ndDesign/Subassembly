@@ -10,6 +10,7 @@
 ## AddonCompartmentFunc: Subassembly_OnAddonCompartmentClick
 ## X-License: MIT
 ## X-Website: https://github.com/42ndDesign/Subassembly
+## X-Curse-Project-ID: 1833816
 
 Core.lua
 Util.lua

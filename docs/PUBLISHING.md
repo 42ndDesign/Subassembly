@@ -18,8 +18,8 @@ Opportunities) for the CurseForge Images tab.
 3. Submit for moderation.
 
 ## 3. Hook up automatic uploads
-1. Copy the **Project ID** from the project sidebar into `Subassembly.toc`:
-   `## X-Curse-Project-ID: 123456`
+1. Project ID **1833816** is already in `Subassembly.toc`:
+   `## X-Curse-Project-ID: 1833816`
 2. API token: https://legacy.curseforge.com/account/api-tokens
 3. GitHub repo → Settings → Secrets and variables → Actions → `CF_API_KEY` = the token.
 4. Commit, then:
