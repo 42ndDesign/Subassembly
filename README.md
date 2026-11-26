@@ -6,7 +6,8 @@ compared with buying it, lets you switch any step between **Make** and **Buy**, 
 shopping list (to Auctionator) and queues the crafts across professions.
 
 See [docs/CURSEFORGE_DESCRIPTION.md](docs/CURSEFORGE_DESCRIPTION.md) for the player-facing
-description and [docs/SPEC.md](docs/SPEC.md) for the design.
+description, [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the requirements it was built
+from, and [docs/SPEC.md](docs/SPEC.md) for the design.
 
 ## Layout
 

@@ -5,7 +5,7 @@ prices the whole component tree from your last AH scan, shows what each step sav
 compared with buying, lets you flip any step between **Make** and **Buy**, builds the
 shopping list and queues the crafts across professions.
 
-## Principles (from the requirements interview, 2026-11-26)
+## Principles (from [REQUIREMENTS.md](REQUIREMENTS.md), 2026-11-26)
 
 - **Everything is worth its AH value.** Items you own or farmed cost their minimum AH listing
   price. Inventory changes *what you buy and craft*, never what a craft *costs*.
