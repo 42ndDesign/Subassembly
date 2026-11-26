@@ -1,0 +1,195 @@
+-- Getting materials where crafting needs them: the bank grab, vendor buying, the Auctionator
+-- shopping list and live quotes for it. No frames here.
+local _, ns = ...
+
+local CALLER = "Subassembly"
+local LIST_NAME = "Subassembly"
+
+local PickupContainerItem = C_Container and C_Container.PickupContainerItem or PickupContainerItem
+local SplitContainerItem = C_Container and C_Container.SplitContainerItem or SplitContainerItem
+local GetContainerItemInfo = C_Container and C_Container.GetContainerItemInfo
+local GetContainerNumSlots = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
+
+-- ---------------------------------------------------------------------------------------------
+-- Auctionator shopping list
+-- ---------------------------------------------------------------------------------------------
+local function auctionator()
+  local api = type(Auctionator) == "table" and Auctionator.API and Auctionator.API.v1
+  if type(api) == "table" and type(api.CreateShoppingList) == "function"
+    and type(api.ConvertToSearchString) == "function" then return api end
+end
+ns.HasAuctionatorLists = function() return auctionator() ~= nil end
+
+-- Auctionator rejects ; ^ and " in search strings.
+local function searchable(name)
+  return type(name) == "string" and name ~= "" and not name:find("^item:") and not name:find('[;%^"]')
+end
+
+function ns.ExportShoppingList()
+  local api = auctionator()
+  if not api then
+    ns.Print("Auctionator isn't installed; use the Shopping tab's list to buy by hand.")
+    return
+  end
+  if not ns.model then ns.Recalc() end
+  local strings, skipped = {}, 0
+  for _, row in ipairs(ns.model.ahRows) do
+    local name = ns.ItemName(row.itemID)
+    if searchable(name) then
+      local ok, s = pcall(api.ConvertToSearchString, CALLER, { searchString = name, isExact = true, quantity = row.qty })
+      if ok and s then strings[#strings + 1] = s else skipped = skipped + 1 end
+    else
+      skipped = skipped + 1
+    end
+  end
+  if #strings == 0 then
+    ns.Print(skipped > 0 and "item names are still loading; try again in a moment." or "nothing to buy at the AH.")
+    return
+  end
+  local ok, err = pcall(api.CreateShoppingList, CALLER, LIST_NAME, strings)
+  if not ok then ns.Print("Auctionator refused the list: " .. tostring(err)) return end
+  ns.Print(("shopping list \"%s\" sent to Auctionator (%d items)%s."):format(LIST_NAME, #strings,
+    skipped > 0 and (", " .. skipped .. " skipped while their names load") or ""))
+end
+
+function ns.QuoteShoppingList()
+  if not ns.model then ns.Recalc() end
+  local items = {}
+  for _, row in ipairs(ns.model.ahRows) do items[#items + 1] = { itemID = row.itemID, qty = row.qty } end
+  -- also quote what you plan to make, so Buy vs Make compares real prices
+  for _, step in ipairs(ns.model.steps) do
+    local out = step.recipe.output
+    if out then items[#items + 1] = { itemID = out, qty = math.ceil(step.crafts * (step.recipe.yield or 1)) } end
+  end
+  if #items == 0 then ns.Print("nothing to quote.") return end
+  if ns.QuoteItems(items) then ns.Print(("quoting %d items..."):format(#items)) end
+end
+
+ns.On("SUB_QUOTES_DONE", function() ns.Print("live quotes updated.") end)
+
+ns.On("AUCTION_HOUSE_SHOW", function()
+  if ns.settings.autoQuote and ns.char and #ns.char.plans > 0 then
+    C_Timer.After(1, function()
+      if ns.model and (#ns.model.ahRows > 0 or #ns.model.steps > 0) then ns.QuoteShoppingList() end
+    end)
+  end
+end)
+
+-- ---------------------------------------------------------------------------------------------
+-- Bank grab: move planned materials from the bank into the bags, one stack per step
+-- ---------------------------------------------------------------------------------------------
+local REAGENT_BAG = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+local function freeBagSlot(exclude, itemID)
+  local reagentOK = C_Item and C_Item.IsCraftingReagentItem and itemID and C_Item.IsCraftingReagentItem(itemID)
+  for _, bag in ipairs(ns.InventoryBagIDs()) do
+    if bag == REAGENT_BAG and not reagentOK then bag = nil end
+    for slot = 1, bag and GetContainerNumSlots(bag) or 0 do
+      if not GetContainerItemInfo(bag, slot) and not (exclude and exclude[bag .. ":" .. slot]) then
+        return bag, slot
+      end
+    end
+  end
+end
+
+local grabbing = false
+function ns.GrabFromBank()
+  if grabbing then return end
+  if not ns.BankIsOpen() then ns.Print("open your bank first.") return end
+  if InCombatLockdown() then return end
+  ns.Recalc()
+  local want = {}
+  for id, n in pairs(ns.model.alloc.grab) do want[id] = n end
+  if not next(want) then ns.Print("nothing to take from the bank.") return end
+
+  -- one move per tick: pick a bank stack (or split part of it) and drop it in an empty bag slot
+  local moves = {}
+  ns.EachSlot(ns.BankBagIDs(), function(bag, slot, id, count)
+    local need = want[id]
+    if need and need > 0 then
+      local n = math.min(count, need)
+      moves[#moves + 1] = { bag = bag, slot = slot, id = id, n = n, whole = n == count }
+      want[id] = need - n
+    end
+  end)
+  if #moves == 0 then ns.Print("those items aren't in the bank any more.") return end
+
+  grabbing = true
+  local i, moved, reserved, last = 1, 0, {}, nil
+  local function step()
+    -- did the previous move land?
+    if last then
+      if GetContainerItemInfo(last.bag, last.slot) then moved = moved + 1 else ClearCursor() end
+      last = nil
+    end
+    if i > #moves or not ns.BankIsOpen() then
+      grabbing = false
+      ClearCursor()
+      ns.Print(("took %d stack%s from the bank."):format(moved, moved == 1 and "" or "s"))
+      ns.Invalidate()
+      return
+    end
+    local m = moves[i]
+    local info = GetContainerItemInfo(m.bag, m.slot)
+    if not info or ns.plain(info.itemID) ~= m.id then i = i + 1; C_Timer.After(0, step) return end
+    if info.isLocked then C_Timer.After(0.2, step) return end
+    local bag, slot = freeBagSlot(reserved, m.id)
+    if not bag then
+      grabbing = false
+      ns.Print("your bags are full; the rest stays in the bank.")
+      ns.Invalidate()
+      return
+    end
+    ClearCursor()
+    if m.whole then PickupContainerItem(m.bag, m.slot) else SplitContainerItem(m.bag, m.slot, m.n) end
+    PickupContainerItem(bag, slot)
+    reserved[bag .. ":" .. slot] = true
+    last = { bag = bag, slot = slot }
+    i = i + 1
+    C_Timer.After(0.3, step)
+  end
+  step()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Vendor buying: planned reagents this merchant sells (no key press needed)
+-- ---------------------------------------------------------------------------------------------
+function ns.BuyFromVendor(quiet)
+  if not MerchantFrame or not MerchantFrame:IsShown() then
+    if not quiet then ns.Print("open a vendor first.") end
+    return
+  end
+  local sells = ns.ScanMerchant()
+  ns.Recalc()
+  local bought, spent, money = 0, 0, GetMoney()
+  for _, row in ipairs(ns.model.shopping) do
+    local offer = sells[row.itemID]
+    -- buy here when it's the planned source, or cheaper than the planned unit price
+    if offer and (row.source == "vendor" or not row.unit or offer.unit <= row.unit) then
+      -- BuyMerchantItem counts single items; vendors sell in whole bundles of offer.stack
+      local count = math.ceil(row.qty / offer.stack) * offer.stack
+      if offer.available and offer.available >= 0 then count = math.min(count, offer.available * offer.stack) end
+      local maxStack = math.max(1, (GetMerchantItemMaxStack and GetMerchantItemMaxStack(offer.index)) or 1)
+      maxStack = math.max(offer.stack, maxStack - maxStack % offer.stack)
+      while count > 0 do
+        local n = math.min(count, maxStack)
+        local cost = offer.unit * n
+        if money < cost then break end
+        BuyMerchantItem(offer.index, n)
+        count, bought, spent, money = count - n, bought + n, spent + cost, money - cost
+      end
+    end
+  end
+  if bought > 0 then
+    ns.Print(("bought %d item%s from the vendor for %s."):format(bought, bought == 1 and "" or "s", ns.Money(spent)))
+  elseif not quiet then
+    ns.Print("this vendor sells nothing on your shopping list.")
+  end
+end
+
+ns.On("MERCHANT_SHOW", function()
+  C_Timer.After(0.3, function()
+    ns.ScanMerchant() -- learn vendor prices every visit
+    ns.Invalidate()
+    if ns.settings.vendorAutoBuy then C_Timer.After(0.3, function() ns.BuyFromVendor(true) end) end
+  end)
+end)

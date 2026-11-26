@@ -1,0 +1,329 @@
+"""Smoke test: loads every addon file against a mock WoW client and plays a session.
+
+Run: python3 tests/smoke.py   (needs `pip install lupa`)
+Not a WoW emulator: frames are permissive stubs. It catches nil calls, typos and broken event
+paths across the modules, and checks the end-to-end numbers for Gnomish Universal Remote.
+"""
+import pathlib
+import re
+import sys
+
+from lupa import LuaRuntime
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+lua = LuaRuntime(unpack_returned_tuples=True)
+
+MOCK = r"""
+-- ---------- generic frame stub ----------
+local Frame = {}
+Frame.__index = function(t, k)
+  local v = rawget(Frame, k)
+  if v then return v end
+  return function() end      -- any other method: no-op
+end
+local allFrames, eventFrames = {}, {}
+local function newFrame(kind, name, parent)
+  local f = setmetatable({ _kind = kind, _shown = true, _scripts = {}, _hooks = {}, _attr = {}, _text = "", _name = name,
+    _parent = parent }, Frame)
+  allFrames[#allFrames + 1] = f
+  if name then _G[name] = f end
+  return f
+end
+function Frame:CreateFontString() return newFrame("FontString") end
+function Frame:CreateTexture() return newFrame("Texture") end
+function Frame:SetScript(k, fn) self._scripts[k] = fn end
+function Frame:GetScript(k) return self._scripts[k] end
+function Frame:HookScript(k, fn) self._hooks[k] = self._hooks[k] or {}; table.insert(self._hooks[k], fn) end
+local function run(f, k, ...)
+  if f._scripts[k] then f._scripts[k](f, ...) end
+  for _, h in ipairs(f._hooks[k] or {}) do h(f, ...) end
+end
+_G.RunScript_ = run
+function Frame:Show() if not self._shown then self._shown = true; run(self, "OnShow") end end
+function Frame:Hide() if self._shown then self._shown = false; run(self, "OnHide") end end
+function Frame:SetShown(v) if v then self:Show() else self:Hide() end end
+function Frame:IsShown() return self._shown end
+function Frame:IsVisible()
+  local f = self
+  while f do if not f._shown then return false end f = f._parent end
+  return true
+end
+function Frame:SetText(t) self._text = t end
+function Frame:GetText() return self._text end
+function Frame:SetAttribute(k, v) self._attr[k] = v; if v ~= nil then secureLog = secureLog or {}; table.insert(secureLog, k .. "=" .. tostring(v)) end end
+function Frame:GetAttribute(k) return self._attr[k] end
+function Frame:GetPoint() return "CENTER", nil, "CENTER", 0, 0 end
+function Frame:GetChecked() return self._checked end
+function Frame:SetChecked(v) self._checked = v end
+function Frame:HasFocus() return false end
+function Frame:RegisterEvent(e) eventFrames[e] = eventFrames[e] or {}; table.insert(eventFrames[e], self) end
+function Frame:GetName() return self._name end
+function Frame:Click(button, down)
+  run(self, "PreClick", button, down)
+  run(self, "OnClick", button, down)
+  run(self, "PostClick", button, down)
+end
+
+function CreateFrame(kind, name, parent, template)
+  local f = newFrame(kind, name, parent)
+  f._shown = (kind ~= "Frame" or name == nil) -- named frames default hidden-ish? keep simple
+  f._shown = true
+  return f
+end
+
+function FireEvent(e, ...)
+  for _, f in ipairs(eventFrames[e] or {}) do
+    if f._scripts.OnEvent then f._scripts.OnEvent(f, e, ...) end
+  end
+end
+
+-- ---------- timers ----------
+local timers = {}
+C_Timer = { After = function(_, fn) table.insert(timers, fn) end }
+function FlushTimers(max)
+  for _ = 1, (max or 200) do
+    if #timers == 0 then return end
+    local list = timers; timers = {}
+    for _, fn in ipairs(list) do fn() end
+  end
+end
+
+-- ---------- misc globals ----------
+UISpecialFrames = {}
+tinsert = table.insert
+wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+hooksecurefunc = function() end
+geterrorhandler = function() return function(e) error(e, 0) end end
+GetTime = function() return os.clock() end
+time = os.time
+InCombatLockdown = function() return false end
+UnitGUID = function() return "Player-1-0000AAAA" end
+UnitName = function() return "Aurless", "Rockbottom" end
+CHARACTERNAME_SURNAME_SEPARATOR = " "
+GetCVarBool = function() return true end
+GetBindingKey = function() return nil end
+GetMoney = function() return 1000000 end
+ClearCursor = function() end
+GameTooltip = newFrame("GameTooltip")
+GameTooltip_Hide = function() end
+UIParent = newFrame("Frame", "UIParent")
+FauxScrollFrame_Update = function() end
+FauxScrollFrame_GetOffset = function() return 0 end
+FauxScrollFrame_OnVerticalScroll = function() end
+NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5
+NUM_BANKBAGSLOTS = 7
+Enum = { CraftingReagentType = { Basic = 1 }, BagIndex = { Bank = -1, CharacterBankTab_1 = 6 },
+  AuctionHouseSortOrder = { Price = 0 }, ItemCommodityStatus = { Commodity = 2 } }
+Settings = { RegisterCanvasLayoutCategory = function(p, n) return { GetID = function() return n end } end,
+  RegisterAddOnCategory = function() end, OpenToCategory = function() end }
+SlashCmdList = {}
+printed = {}
+print = function(...) local t = {} for i = 1, select("#", ...) do t[#t+1] = tostring(select(i, ...)) end
+  table.insert(printed, table.concat(t, " ")) end
+
+-- ---------- items ----------
+ITEMS = { [2840]="Copper Bar", [3576]="Tin Bar", [2841]="Bronze Bar", [4375]="Whirring Bronze Gizmo",
+  [7506]="Gnomish Universal Remote", [2770]="Copper Ore", [2771]="Tin Ore", [2592]="Wool Cloth",
+  [814]="Flask of Oil", [818]="Tigerseye", [774]="Malachite" }
+C_Item = {
+  GetItemInfo = function(id) local n = ITEMS[id]; if n then return n, "|Hitem:"..id.."|h["..n.."]|h", 1,1,1,"","",1,"",1, 5 end end,
+  GetItemIconByID = function() return 134400 end,
+  RequestLoadItemDataByID = function() end,
+}
+
+-- ---------- bags ----------
+BAGS = { [0] = { {2841, 2} }, [-1] = { {2841, 3}, {814, 5} } } -- bag -> list of {itemID, count}
+C_Container = {
+  GetContainerNumSlots = function(bag) if bag == 0 then return 16 elseif bag == -1 then return 28 elseif bag >= 1 and bag <= 4 then return 0 else return 0 end end,
+  GetContainerItemInfo = function(bag, slot) local b = BAGS[bag]; local e = b and b[slot]; if e then return { itemID = e[1], stackCount = e[2] } end end,
+  PickupContainerItem = function() end, SplitContainerItem = function() end,
+}
+
+-- ---------- professions ----------
+RECIPES = {
+  Engineering = {
+    [3942] = { name="Whirring Bronze Gizmo", out=4375, r={{2841,2},{2592,1}} },
+    [9269] = { name="Gnomish Universal Remote", out=7506, r={{2841,6},{4375,1},{814,2},{818,1},{774,1}} },
+  },
+  Mining = {
+    [2657] = { name="Smelt Copper", out=2840, r={{2770,1}} },
+    [3304] = { name="Smelt Tin", out=3576, r={{2771,1}} },
+    [2659] = { name="Smelt Bronze", out=2841, r={{2840,1},{3576,1}}, qty=2 },
+  },
+}
+OPEN_PROF = nil
+crafted = {}
+C_TradeSkillUI = {
+  GetBaseProfessionInfo = function() return { professionID = 99, professionName = OPEN_PROF } end,
+  GetAllRecipeIDs = function() local ids = {} for id in pairs(RECIPES[OPEN_PROF] or {}) do ids[#ids+1] = id end return ids end,
+  GetRecipeInfo = function(id) for _, list in pairs(RECIPES) do if list[id] then return { learned = true, name = list[id].name, icon = 1 } end end end,
+  GetRecipeSchematic = function(id)
+    for _, list in pairs(RECIPES) do local r = list[id]; if r then
+      local slots = {}
+      for _, g in ipairs(r.r) do slots[#slots+1] = { reagentType = 1, quantityRequired = g[2], reagents = { { itemID = g[1] } } } end
+      return { outputItemID = r.out, quantityMin = r.qty or 1, quantityMax = r.qty or 1, reagentSlotSchematics = slots }
+    end end
+  end,
+  IsDataSourceChanging = function() return false end,
+  CraftRecipe = function(id, n) table.insert(crafted, { id, n }) end,
+  GetRemainingRecasts = function() return 0 end,
+  OpenTradeSkill = function() end,
+}
+ProfessionsFrame = newFrame("Frame", "ProfessionsFrame")
+ProfessionsFrame._shown = false
+UnitCastingInfo = function() return nil end
+
+-- ---------- Auctionator ----------
+PRICES = { [2840]=160, [2841]=195, [4375]=487, [7506]=9700, [2770]=150, [2771]=120, [3576]=140,
+  [2592]=60, [814]=300, [818]=250, [774]=200 }
+lists = {}
+Auctionator = { API = { v1 = {
+  GetAuctionPriceByItemID = function(_, id) return PRICES[id] end,
+  GetAuctionAgeByItemID = function() return 0 end,
+  ConvertToSearchString = function(_, t) return '"' .. t.searchString .. '";;;;;;;;;;;;;' .. tostring(t.quantity) end,
+  CreateShoppingList = function(_, name, strings) lists[name] = strings end,
+  RegisterForDBUpdate = function() end,
+} } }
+"""
+lua.execute(MOCK)
+
+lua.execute("NS = {}")
+loader = lua.eval("function(src, name) local f = assert(load(src, name)); return f('Subassembly', NS) end")
+toc = (ROOT / "Subassembly.toc").read_text()
+files = [l.strip() for l in toc.splitlines() if l.strip().endswith(".lua")]
+for name in files:
+    loader((ROOT / name).read_text(), "@" + name)
+print("loaded", len(files), "files")
+
+failures = 0
+def check(label, cond, detail=""):
+    global failures
+    print(("  ok   " if cond else "  FAIL ") + label + ("" if cond else f"  [{detail}]"))
+    if not cond:
+        failures += 1
+
+L = lua.eval
+L("function() FireEvent('ADDON_LOADED', 'Subassembly'); FireEvent('PLAYER_LOGIN'); FlushTimers() end")()
+check("saved variables created", L("SubassemblyDB ~= nil and SubassemblyCharDB ~= nil"))
+
+print("Scan professions")
+L("""function()
+  OPEN_PROF = 'Engineering'; ProfessionsFrame:Show(); FireEvent('TRADE_SKILL_SHOW'); FlushTimers()
+  OPEN_PROF = 'Mining'; FireEvent('TRADE_SKILL_LIST_UPDATE'); FlushTimers()
+end""")()
+check("5 recipes cached", L("NS.Count(SubassemblyDB.recipes)") == 5, L("NS.Count(SubassemblyDB.recipes)"))
+check("character knows 5", L("NS.Count(SubassemblyDB.characters['Player-1-0000AAAA'].recipes)") == 5)
+check("smelt bronze yield 2", L("SubassemblyDB.recipes[2659].yield") == 2)
+
+print("Plan 2 remotes")
+L("function() FireEvent('BANKFRAME_OPENED'); FireEvent('BANKFRAME_CLOSED'); NS.AddPlan(7506, 2); FlushTimers() end")()
+m = L("NS.model")
+check("model built", m is not None)
+root = L("NS.model.plans[1].root")
+check("root cost known", root.cost is not None, root.cost)
+check("profit = revenue - cost", root.profit == root.revenue - root.cost)
+check("grab 3 bronze from bank", L("NS.model.alloc.grab[2841]") == 3, L("NS.model.alloc.grab[2841]"))
+check("oil comes from the bank (5 there)", L("NS.model.alloc.grab[814]") == 4, L("NS.model.alloc.grab[814]"))
+steps = L("#NS.model.steps")
+check("5 steps queued", steps == 5, steps)
+check("first step is mining", L("NS.model.steps[1].prof") == "Mining")
+
+print("Window")
+L("function() NS.ShowWindow(); FlushTimers() end")()
+check("window exists", L("SubassemblyFrame ~= nil"))
+for tab in ("Plan", "Shopping", "Queue", "Opportunities"):
+    L(f"function() NS.SelectTab('{tab}') end")()
+check("tabs render without errors", True)
+check("footer summary set", "Profit" in str(L("SubassemblyFrame.summary:GetText()")), L("SubassemblyFrame.summary:GetText()"))
+
+print("Override bronze -> buy")
+L("function() NS.SetOverride(NS.char.plans[1].id, 2841, 'buy'); FlushTimers() end")()
+check("bronze no longer crafted", L("NS.model.alloc.steps[2659]") is None)
+check("bronze on the shopping list", L("NS.model.alloc.buy[2841] ~= nil"))
+L("function() NS.SetOverride(NS.char.plans[1].id, 2841, nil); FlushTimers() end")()
+
+print("Shopping list to Auctionator")
+L("function() NS.ExportShoppingList() end")()
+check("list created", L("lists.Subassembly ~= nil and #lists.Subassembly > 0"), L("printed[#printed]"))
+
+print("Craft Next")
+# Mining is the open window. Bags have no ore: nothing ready -> wait.
+action = L("NS.NextAction()")
+check("waits for materials", action.kind == "wait", action.kind)
+L("""function()
+  BAGS[0] = { {2841, 2}, {2770, 20}, {2771, 20}, {2592, 5}, {814, 5}, {818, 2}, {774, 2} }
+  FireEvent('BAG_UPDATE_DELAYED'); FlushTimers()
+end""")()
+action = L("NS.NextAction()")
+check("crafts a smelt", action.kind == "craft" and L("NS.NextAction().step.prof") == "Mining", (action.kind,))
+L("function() SubassemblyCraftButton:Click('LeftButton', true) end")()
+check("CraftRecipe called", L("#crafted") == 1, L("#crafted"))
+
+print("Profession switch")
+L("""function()
+  BAGS[0] = { {2841, 20}, {2592, 5}, {814, 5}, {818, 2}, {774, 2}, {4375, 0} }
+  FireEvent('BAG_UPDATE_DELAYED'); FlushTimers()
+end""")()
+action = L("NS.NextAction()")
+check("needs Engineering opened", action.kind == "open", (action.kind, L("NS.NextAction().reason")))
+L("function() SubassemblyCraftButton:Click('LeftButton', true) end")()
+log = L("table.concat(secureLog or {}, ',')")
+check("secure button cast the profession spell", "type=spell" in log and "spell=Engineering" in log, log)
+L("function() OPEN_PROF = 'Engineering'; FlushTimers() end")()
+action = L("NS.NextAction()")
+check("then crafts in Engineering", action.kind == "craft", action.kind)
+
+print("Finished items count")
+L("function() FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 7506, quantity = 1 }); FlushTimers() end")()
+check("made = 1", L("NS.char.plans[1].made") == 1)
+
+print("Slash commands")
+for cmd in ("", "status", "test", "list", "help", "add 2840 3", "options"):
+    L(f"function() SlashCmdList.SUBASSEMBLY('{cmd}'); FlushTimers() end")()
+check("slash commands run", True)
+check("copper bar plan added", L("#NS.char.plans") == 2)
+
+print("Live quotes")
+L("""function()
+  NS.quotes[818] = { listings = { {unit=200, quantity=1}, {unit=400, quantity=5} }, available = 6, t = time() }
+end""")()
+u, s = L("NS.BuyUnit(818, 3)")
+check("quote walks listings: 3 tigerseye = (200+400+400)/3", s == "quote" and abs(u - 1000/3) < 0.01, (u, s))
+u, s = L("NS.BuyUnit(818, 10)")
+check("quote too thin for 10 falls back to scan", s == "AH" and u == 250, (u, s))
+
+print("Vendor bundles")
+L("""function()
+  bought = {}
+  MerchantFrame = CreateFrame("Frame", "MerchantFrame"); MerchantFrame._shown = true
+  GetMerchantNumItems = function() return 1 end
+  GetMerchantItemID = function() return 814 end
+  C_MerchantFrame = { GetItemInfo = function() return { price = 500, stackCount = 5, numAvailable = -1, hasExtendedCost = false } end }
+  GetMerchantItemMaxStack = function() return 20 end
+  BuyMerchantItem = function(i, n) table.insert(bought, n) end
+  NS.char.plans = {}; NS.AddPlan(814, 0)
+  NS.char.plans[1].qty = 12
+  BAGS[0] = {}; BAGS[-1] = {}; FireEvent('BANKFRAME_OPENED'); FireEvent('BANKFRAME_CLOSED')
+  NS.BuyFromVendor(false)
+end""")()
+n = L("(function() local t = 0 for _, v in ipairs(bought) do t = t + v end return t end)()")
+# Flask of Oil isn't craftable, so a plan for it is a pure buy of 12 -> 3 bundles of 5 = 15 items
+check("bought whole bundles covering 12 (15 items)", n == 15, (n, list(L("bought").values())))
+
+print("Leaked globals")
+allowed = {"MerchantFrame", "SubassemblyDB", "SubassemblyCharDB", "SubassemblyFrame", "SubassemblyCraftButton",
+           "SubassemblyWindowCraftButton", "SLASH_SUBASSEMBLY1", "SLASH_SUBASSEMBLY2",
+           "Subassembly_OnAddonCompartmentClick", "Subassembly_Toggle", "BINDING_HEADER_SUBASSEMBLY",
+           "BINDING_NAME_CLICK SubassemblyCraftButton:LeftButton", "BINDING_NAME_SUBASSEMBLY_TOGGLE"}
+names = L("function() local t = {} for k in pairs(_G) do if type(k) == 'string' and (k:find('^Sub') or k:find('SUBASSEMBLY') or k:find('Subassembly')) then t[#t+1] = k end end return t end")()
+extra = [n for n in names.values() if n not in allowed and not n.startswith("SubassemblyList")]
+check("no unexpected globals", not extra, extra)
+
+print()
+for line in list(L("printed").values())[-8:]:
+    print("   chat:", re.sub(r"\|c\w{8}|\|r", "", line))
+print()
+if failures:
+    print(f"{failures} failure(s)"); sys.exit(1)
+print("smoke passed")

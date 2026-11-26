@@ -1,0 +1,129 @@
+"""Offline tests for Subassembly's pure modules (Planner.lua, Util.lua money formatting).
+
+Run: python3 tests/run.py   (needs `pip install lupa`)
+Uses the real Gnomish Universal Remote tree and the user's Auctionator prices from 2026-11-26.
+"""
+import pathlib
+import sys
+
+from lupa import LuaRuntime
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+lua = LuaRuntime(unpack_returned_tuples=True)
+
+# Load a file the way WoW does: (addonName, ns) as varargs.
+lua.execute("NS = {}")
+loader = lua.eval("function(src, name) local f = assert(load(src, name)); return f('Subassembly', NS) end")
+for name in ("Planner.lua",):
+    loader((ROOT / name).read_text(), "@" + name)
+
+# --- fixture: recipes (from SkillUpForever data, matches the in-game scan) and prices ---------
+lua.execute(r"""
+COPPER_BAR, TIN_BAR, BRONZE_BAR, GIZMO, GUR = 2840, 3576, 2841, 4375, 7506
+COPPER_ORE, TIN_ORE, WOOL, OIL, TIGER, MALA = 2770, 2771, 2592, 814, 818, 774
+
+R = {
+  [2657] = { name="Smelt Copper", output=COPPER_BAR, yield=1, prof="mining", reagents={{COPPER_ORE,1}} },
+  [3304] = { name="Smelt Tin", output=TIN_BAR, yield=1, prof="mining", reagents={{TIN_ORE,1}} },
+  [2659] = { name="Smelt Bronze", output=BRONZE_BAR, yield=2, prof="mining", reagents={{COPPER_BAR,1},{TIN_BAR,1}} },
+  [3942] = { name="Whirring Bronze Gizmo", output=GIZMO, yield=1, prof="eng", reagents={{BRONZE_BAR,2},{WOOL,1}} },
+  [9269] = { name="Gnomish Universal Remote", output=GUR, yield=1, prof="eng",
+             reagents={{BRONZE_BAR,6},{GIZMO,1},{OIL,2},{TIGER,1},{MALA,1}} },
+}
+BY_OUTPUT = {}
+for id, r in pairs(R) do BY_OUTPUT[r.output] = BY_OUTPUT[r.output] or {}; table.insert(BY_OUTPUT[r.output], {recipeID=id, recipe=r, crafter="me"}) end
+
+PRICES = { [COPPER_BAR]=160, [BRONZE_BAR]=195, [GIZMO]=487, [GUR]=9700,
+           [COPPER_ORE]=150, [TIN_ORE]=120, [TIN_BAR]=140, [WOOL]=60, [OIL]=300, [TIGER]=250, [MALA]=200 }
+
+function makeCtx(prices)
+  prices = prices or PRICES
+  return {
+    recipesFor = function(id) return BY_OUTPUT[id] or {} end,
+    buyUnit = function(id) local p = prices[id]; if p then return p, "AH" end end,
+    sellUnit = function(id) local p = prices[id]; if p then return math.floor(p * 0.95) end end,
+  }
+end
+""")
+
+failures = 0
+def check(label, cond, detail=""):
+    global failures
+    if cond:
+        print("  ok  ", label)
+    else:
+        failures += 1
+        print("  FAIL", label, detail)
+
+P = lua.eval("NS.Planner")
+
+print("Cost tree")
+lua.execute("ctx = makeCtx(); plan = { itemID = GUR, qty = 1, overrides = {} }; root = NS.Planner.BuildTree(ctx, plan)")
+root = lua.eval("root")
+# Bronze bar: buy 195 vs make (160+140)/2 = 150 -> make. 6 bars = 3 smelts = 900 vs buy 1170.
+bronze = lua.eval("(function() for _, c in ipairs(root.children) do if c.itemID == BRONZE_BAR then return c end end end)()")
+check("bronze buy total 1170", bronze.buyTotal == 1170, bronze.buyTotal)
+check("bronze make 810 (3 smelts; copper 450 + tin 360 from ore)", bronze.makeTotal == 810, bronze.makeTotal)
+check("bronze auto = make", bronze.choice == "make", bronze.choice)
+check("bronze saving 360", bronze.saving == 360, bronze.saving)
+copper = lua.eval("(function() for _, c in ipairs(root.children) do if c.itemID == BRONZE_BAR then for _, g in ipairs(c.children) do if g.itemID == COPPER_BAR then return g end end end end end)()")
+# copper bar: buy 160 x3 = 480; make = 3 ore x150 = 450 -> make saves 30
+check("copper bar make via ore saves 30", copper.saving == 30 and copper.choice == "make", (copper.saving, copper.choice))
+gizmo = lua.eval("(function() for _, c in ipairs(root.children) do if c.itemID == GIZMO then return c end end end)()")
+# gizmo make: 2 bronze -> 1 smelt (yield 2) = 300 (copper 150 + tin 120 ore... ) let Lua decide; check it's <= buy
+check("gizmo has make and buy", gizmo.canMake and gizmo.canBuy)
+check("root is make", root.choice == "make")
+check("root profit = revenue - cost", root.profit == root.revenue - root.cost, (root.revenue, root.cost, root.profit))
+check("root revenue 9215", root.revenue == 9215, root.revenue)
+
+print("Overrides")
+lua.execute("plan2 = { itemID = GUR, qty = 1, overrides = { [COPPER_BAR] = 'buy' } }; root2 = NS.Planner.BuildTree(ctx, plan2)")
+c2 = lua.eval("(function() for _, c in ipairs(root2.children) do if c.itemID == BRONZE_BAR then for _, g in ipairs(c.children) do if g.itemID == COPPER_BAR then return g end end end end end)()")
+check("override buy copper respected", c2.choice == "buy" and c2.overridden, (c2.choice, c2.overridden))
+check("root cost rises 40c (30 in bars branch + 10 in gizmo branch)", lua.eval("root2.cost - root.cost") == 40, lua.eval("root2.cost - root.cost"))
+
+print("Leftovers (yield 2)")
+lua.execute("plan3 = { itemID = BRONZE_BAR, qty = 3 }; root3 = NS.Planner.BuildTree(ctx, plan3)")
+r3 = lua.eval("root3")
+# 3 bars -> 2 smelts -> 4 bars, 1 spare credited at 195
+check("2 crafts for 3 bars", r3.crafts == 2, r3.crafts)
+check("leftover credit 195", lua.eval("root3.make.leftoverCredit") == 195, lua.eval("root3.make.leftoverCredit"))
+
+print("Unpriced")
+lua.execute("p = {}; for k, v in pairs(PRICES) do p[k] = v end; p[OIL] = nil; ctxU = makeCtx(p); rootU = NS.Planner.BuildTree(ctxU, { itemID = GUR, qty = 1 })")
+check("missing oil price makes root incomplete", lua.eval("rootU.cost") is None)
+
+print("Allocation")
+lua.execute("""
+pool = { [BRONZE_BAR] = { bags = 2, bank = 3 }, [OIL] = { bags = 0, bank = 0, alts = { { owner = 'Aurless Banker', n = 5 } } } }
+alloc = NS.Planner.NewAllocation()
+NS.Planner.Allocate(NS.Planner.BuildTree(ctx, { itemID = GUR, qty = 2 }), { itemID = GUR, qty = 2 }, pool, { useBank = true, useAlts = true }, alloc)
+steps = NS.Planner.OrderedSteps(alloc)
+shop = NS.Planner.ShoppingRows(alloc)
+""")
+# GUR x2 needs 12 bronze + 2 gizmo (each 2 bronze) = 16 bronze; have 2 bags + 3 bank = 5 -> make 11 -> 6 smelts (1 spare)
+check("grab 3 bronze from bank", lua.eval("alloc.grab[BRONZE_BAR]") == 3, lua.eval("alloc.grab[BRONZE_BAR]"))
+check("mail 4 oil from banker", lua.eval("alloc.mail['Aurless Banker'][OIL]") == 4, lua.eval("alloc.mail['Aurless Banker'] and alloc.mail['Aurless Banker'][OIL]"))
+check("GUR step 2 crafts", lua.eval("alloc.steps[9269].crafts") == 2)
+check("gizmo step 2 crafts", lua.eval("alloc.steps[3942].crafts") == 2)
+bronze_crafts = lua.eval("alloc.steps[2659] and alloc.steps[2659].crafts")
+check("bronze smelts = 6 (11 bars, yield 2)", bronze_crafts == 6, bronze_crafts)
+check("first step is a smelt (deepest)", lua.eval("steps[1].recipe.prof") == "mining", lua.eval("steps[1].recipe.name"))
+check("last step is GUR", lua.eval("steps[#steps].recipeID") == 9269, lua.eval("steps[#steps].recipe.name"))
+check("buys copper ore 6", lua.eval("alloc.buy[COPPER_ORE] and alloc.buy[COPPER_ORE].qty") == 6, lua.eval("alloc.buy[COPPER_ORE] and alloc.buy[COPPER_ORE].qty"))
+check("buys tigerseye 2", lua.eval("alloc.buy[TIGER].qty") == 2)
+check("no bronze bars on shopping list", lua.eval("alloc.buy[BRONZE_BAR]") is None)
+
+print("Made counter")
+check("fully made plan returns nil", lua.eval("NS.Planner.BuildTree(ctx, { itemID = GUR, qty = 2, made = 2 })") is None)
+
+print("Opportunities")
+lua.execute("ops = NS.Planner.Opportunities(ctx, R)")
+check("top opportunity is GUR", lua.eval("ops[1].itemID") == 7506, lua.eval("ops[1].recipe.name"))
+check("GUR opp cost equals tree cost", lua.eval("ops[1].cost") == root.cost, (lua.eval("ops[1].cost"), root.cost))
+
+print()
+if failures:
+    print(f"{failures} failure(s)")
+    sys.exit(1)
+print("all passed")

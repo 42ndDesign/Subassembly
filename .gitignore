@@ -1,0 +1,5 @@
+.release/
+*.zip
+.DS_Store
+Thumbs.db
+__pycache__/

@@ -1,0 +1,207 @@
+-- Subassembly core: namespace, saved variables and defaults, event dispatch, slash commands.
+-- No frames here except the single event frame.
+local ADDON, ns = ...
+
+ns.ADDON = ADDON
+ns.VERSION = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON, "Version")
+  or (GetAddOnMetadata and GetAddOnMetadata(ADDON, "Version")) or "dev"
+
+-- Account-wide settings and caches.
+local DEFAULTS = {
+  version = 1,
+  settings = {
+    priceSources = { "Auctionator", "TSM", "Countinghouse" }, -- first available wins
+    useBank = true,          -- plan with items in your bank (and offer to grab them)
+    useAltRecipes = false,   -- let alts craft steps they know
+    useAltInventory = false, -- count items on alts (and list what to mail)
+    autoContinue = true,     -- start the next batch when one finishes (switches off if blocked)
+    vendorAutoBuy = false,   -- buy planned vendor reagents when a vendor opens
+    autoQuote = true,        -- live-quote the shopping list when the AH opens
+    dock = true,             -- dock the window beside the profession window / AH
+    autoOpen = true,         -- open with the profession window / AH when you have plans
+    openMode = "spell",      -- how Craft Next opens a profession: "spell" (secure cast) or "api"
+    craftMode = "direct",    -- "direct": Craft Next crafts; "assist": it finds the recipe, you press Create All
+    useSkillUp = true,       -- fill missing recipes from SkillUpForever when installed
+    quoteMaxAge = 600,       -- seconds a live quote is trusted
+  },
+  recipes = {},      -- [recipeID] = { name, output, yield, reagents={{id,qty}}, prof, profName, icon, src, seen }
+  professions = {},  -- [profKey] = { name, skillLineID, spell }
+  characters = {},   -- [charKey] = { name, recipes = { [recipeID] = true }, profs = { [profKey] = true }, seen }
+  vendor = {},       -- [itemID] = { price, t }
+  window = {},       -- position
+}
+
+-- Per character: plans and craft bookkeeping.
+local CHAR_DEFAULTS = {
+  version = 1,
+  plans = {},   -- { id, itemID, qty, made, overrides = { [itemID] = "buy"|"make" }, created }
+  nextPlanID = 1,
+}
+
+local function merge(dst, src)
+  for k, v in pairs(src) do
+    if type(v) == "table" then
+      if type(dst[k]) ~= "table" then dst[k] = {} end
+      -- lists (priceSources) are kept as the user left them once set
+      if #v == 0 then merge(dst[k], v) elseif #dst[k] == 0 then for i, x in ipairs(v) do dst[k][i] = x end end
+    elseif dst[k] == nil then
+      dst[k] = v
+    end
+  end
+end
+
+function ns.Print(msg)
+  print("|cff33ff99Subassembly:|r " .. tostring(msg))
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Events: modules call ns.On("EVENT", fn); several handlers per event are fine.
+-- ---------------------------------------------------------------------------------------------
+local events = CreateFrame("Frame")
+local handlers = {}
+ns.events = events
+
+function ns.On(event, fn)
+  if not handlers[event] then
+    handlers[event] = {}
+    if not event:find("^SUB_") then events:RegisterEvent(event) end
+  end
+  table.insert(handlers[event], fn)
+end
+
+-- Internal messages ("SUB_PLAN_CHANGED" etc.) go through the same dispatch.
+function ns.Fire(event, ...)
+  local list = handlers[event]
+  if not list then return end
+  for _, fn in ipairs(list) do
+    local ok, err = pcall(fn, ...)
+    if not ok then geterrorhandler()(err) end
+  end
+end
+
+events:SetScript("OnEvent", function(_, event, ...) ns.Fire(event, ...) end)
+
+ns.On("ADDON_LOADED", function(name)
+  if name ~= ADDON then return end
+  SubassemblyDB = SubassemblyDB or {}
+  SubassemblyCharDB = SubassemblyCharDB or {}
+  merge(SubassemblyDB, DEFAULTS)
+  merge(SubassemblyCharDB, CHAR_DEFAULTS)
+  ns.db, ns.char = SubassemblyDB, SubassemblyCharDB
+  ns.settings = ns.db.settings
+  ns.Fire("SUB_LOADED")
+end)
+
+ns.On("PLAYER_LOGIN", function()
+  ns.Fire("SUB_LOGIN")
+end)
+
+-- ---------------------------------------------------------------------------------------------
+-- Plans
+-- ---------------------------------------------------------------------------------------------
+function ns.AddPlan(itemID, qty)
+  itemID, qty = tonumber(itemID), math.max(1, math.floor(tonumber(qty) or 1))
+  if not itemID then return end
+  -- one plan per item: adding again raises its quantity
+  for _, p in ipairs(ns.char.plans) do
+    if p.itemID == itemID then
+      p.qty = p.qty + qty
+      ns.Fire("SUB_PLAN_CHANGED")
+      return p
+    end
+  end
+  local plan = { id = ns.char.nextPlanID, itemID = itemID, qty = qty, made = 0, overrides = {}, created = time() }
+  ns.char.nextPlanID = ns.char.nextPlanID + 1
+  table.insert(ns.char.plans, plan)
+  ns.Fire("SUB_PLAN_CHANGED")
+  return plan
+end
+
+function ns.RemovePlan(id)
+  for i, p in ipairs(ns.char.plans) do
+    if p.id == id then table.remove(ns.char.plans, i) break end
+  end
+  ns.Fire("SUB_PLAN_CHANGED")
+end
+
+function ns.SetPlanQty(id, qty)
+  for _, p in ipairs(ns.char.plans) do
+    if p.id == id then p.qty = math.max(p.made or 0, math.floor(qty)) end
+  end
+  ns.Fire("SUB_PLAN_CHANGED")
+end
+
+-- choice = "buy" | "make" | nil (back to automatic)
+function ns.SetOverride(planID, itemID, choice)
+  for _, p in ipairs(ns.char.plans) do
+    if p.id == planID then p.overrides[itemID] = choice end
+  end
+  ns.Fire("SUB_PLAN_CHANGED")
+end
+
+function ns.ClearFinishedPlans()
+  for i = #ns.char.plans, 1, -1 do
+    local p = ns.char.plans[i]
+    if (p.made or 0) >= p.qty then table.remove(ns.char.plans, i) end
+  end
+  ns.Fire("SUB_PLAN_CHANGED")
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Slash commands
+-- ---------------------------------------------------------------------------------------------
+local HELP = {
+  "/sub - open or close the planner",
+  "/sub add <item link or ID> [qty] - plan a craft",
+  "/sub next - craft the next step (or bind a key: Key Bindings > AddOns > Subassembly)",
+  "/sub list - send the shopping list to Auctionator",
+  "/sub quote - live-quote the shopping list (AH open)",
+  "/sub grab - move planned materials from the bank to your bags (bank open)",
+  "/sub options - settings",
+  "/sub status - what Subassembly can see (price source, recipes, crafting mode)",
+  "/sub test - check which crafting paths this client allows",
+}
+
+SLASH_SUBASSEMBLY1 = "/subassembly"
+SLASH_SUBASSEMBLY2 = "/sub"
+SlashCmdList.SUBASSEMBLY = function(msg)
+  msg = strtrim(msg or "")
+  local cmd, rest = msg:match("^(%S*)%s*(.-)$")
+  cmd = (cmd or ""):lower()
+  if cmd == "" then
+    ns.ToggleWindow()
+  elseif cmd == "add" then
+    local id = rest:match("item:(%d+)") or rest:match("^(%d+)")
+    local qty = rest:match("%]|h|r%s*(%d+)%s*$") or rest:match("^%d+%s+(%d+)") or 1
+    if not id then ns.Print("usage: /sub add <item link or ID> [qty]") return end
+    ns.AddPlan(id, qty)
+    ns.ShowWindow()
+  elseif cmd == "next" then
+    ns.CraftNext() -- typed or from a macro: crafts, or opens the profession through the API
+  elseif cmd == "list" then
+    ns.ExportShoppingList()
+  elseif cmd == "quote" then
+    ns.QuoteShoppingList()
+  elseif cmd == "grab" then
+    ns.GrabFromBank()
+  elseif cmd == "options" or cmd == "config" then
+    ns.OpenOptions()
+  elseif cmd == "status" then
+    for _, line in ipairs(ns.StatusLines()) do ns.Print(line) end
+  elseif cmd == "test" then
+    ns.RunDiagnostics()
+  else
+    for _, line in ipairs(HELP) do ns.Print(line) end
+  end
+end
+
+-- Addon compartment (minimap addon menu)
+function Subassembly_OnAddonCompartmentClick()
+  ns.ToggleWindow()
+end
+
+-- Key binding labels (Bindings.xml)
+BINDING_HEADER_SUBASSEMBLY = "Subassembly"
+_G["BINDING_NAME_CLICK SubassemblyCraftButton:LeftButton"] = "Craft next step"
+BINDING_NAME_SUBASSEMBLY_TOGGLE = "Open / close the planner"
+function Subassembly_Toggle() ns.ToggleWindow() end

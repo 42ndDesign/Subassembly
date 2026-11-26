@@ -1,0 +1,108 @@
+-- Small helpers: money text, Forever secret-value guards, item names/icons, character keys.
+-- No frames here.
+local _, ns = ...
+ns = ns or {}
+
+local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local GetItemIcon = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+
+-- Forever marks some values (item counts, tooltip text) as secret: they can't be compared or
+-- used in arithmetic by addons. plain(v) returns v, or nil when it's secret.
+local isSecret = issecretvalue or function() return false end
+function ns.plain(v)
+  if v ~= nil and isSecret(v) then return nil end
+  return v
+end
+
+-- 12345 -> "1g 23s 45c" (coloured), negative values keep their sign. nil -> "?"
+local GOLD, SILVER, COPPER = "|cffffd100g|r", "|cffc7c7cfs|r", "|cffeda55fc|r"
+function ns.Money(copper, plainText)
+  if copper == nil then return "|cff888888?|r" end
+  local sign = copper < 0 and "-" or ""
+  copper = math.floor(math.abs(copper) + 0.5)
+  local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+  local gs, ss, cs = GOLD, SILVER, COPPER
+  if plainText then gs, ss, cs = "g", "s", "c" end
+  local parts = {}
+  if g > 0 then parts[#parts + 1] = g .. gs end
+  if s > 0 or (g > 0 and c > 0) then parts[#parts + 1] = s .. ss end
+  if c > 0 or #parts == 0 then parts[#parts + 1] = c .. cs end
+  return sign .. table.concat(parts, " ")
+end
+
+-- Green for gains, red for losses.
+function ns.SignedMoney(copper)
+  if copper == nil then return ns.Money(nil) end
+  if copper > 0 then return "|cff40ff40+" .. ns.Money(copper, true) .. "|r" end
+  if copper < 0 then return "|cffff5050" .. ns.Money(copper, true) .. "|r" end
+  return "|cffaaaaaa0c|r"
+end
+
+-- Item name and icon; requests the item from the server when it isn't cached yet and fires
+-- SUB_ITEM_LOADED when it arrives so the UI can redraw.
+local pending = {}
+function ns.ItemName(itemID)
+  local name = GetItemInfo and GetItemInfo(itemID)
+  if name then return name end
+  if not pending[itemID] and C_Item and C_Item.RequestLoadItemDataByID then
+    pending[itemID] = true
+    C_Item.RequestLoadItemDataByID(itemID)
+  end
+  return "item:" .. itemID
+end
+
+function ns.ItemIcon(itemID)
+  return (GetItemIcon and GetItemIcon(itemID)) or 134400 -- question mark
+end
+
+function ns.ItemLink(itemID)
+  local _, link = GetItemInfo(itemID)
+  return link
+end
+
+-- Vendor sell price (11th return of GetItemInfo).
+function ns.VendorSellPrice(itemID)
+  local sell = select(11, GetItemInfo(itemID))
+  return ns.plain(sell)
+end
+
+if ns.On then
+    -- names arrive in bursts: one redraw per burst
+  local queued = false
+  ns.On("GET_ITEM_INFO_RECEIVED", function(itemID)
+    if itemID and pending[itemID] then
+      pending[itemID] = nil
+      if not queued then
+        queued = true
+        C_Timer.After(0.5, function() queued = false; ns.Fire("SUB_ITEM_LOADED") end)
+      end
+    end
+  end)
+end
+
+-- GetRealmName() is "" on Forever (build 71037+), so characters are keyed by GUID.
+function ns.CharKey()
+  return UnitGUID("player")
+end
+
+function ns.PlayerName()
+  local name, surname = UnitName("player")
+  if surname and surname ~= "" then
+    return name .. (CHARACTERNAME_SURNAME_SEPARATOR or " ") .. surname
+  end
+  return name or "?"
+end
+
+function ns.CharName(charKey)
+  local c = ns.db and ns.db.characters[charKey]
+  return c and c.name or "?"
+end
+
+-- Count of a table's keys.
+function ns.Count(t)
+  local n = 0
+  for _ in pairs(t or {}) do n = n + 1 end
+  return n
+end
+
+return ns

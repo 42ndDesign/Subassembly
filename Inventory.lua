@@ -1,0 +1,191 @@
+-- What you have: this character's bags (live) and bank (live when open, else last seen), plus
+-- other characters from BagBrother/Bagnon or Syndicator when installed (opt-in). Builds the
+-- inventory pool the planner allocates from. No frames here.
+-- The BagBrother/Syndicator readers follow CrateShopper's Inventory.lua (42nd Design, MIT).
+local _, ns = ...
+
+local GetContainerNumSlots = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
+local GetContainerItemInfo = C_Container and C_Container.GetContainerItemInfo
+
+-- ---------------------------------------------------------------------------------------------
+-- Bag IDs (Forever uses the modern layout: bags 0-4 + reagent bag, bank -1 + bank tabs)
+-- ---------------------------------------------------------------------------------------------
+function ns.InventoryBagIDs()
+  local ids = {}
+  local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+  for i = 0, last do ids[#ids + 1] = i end
+  return ids
+end
+
+function ns.BankBagIDs()
+  local ids, seen = {}, {}
+  local function add(id) if id and not seen[id] then seen[id] = true; ids[#ids + 1] = id end end
+  add(Enum and Enum.BagIndex and Enum.BagIndex.Bank or -1)
+  if Enum and Enum.BagIndex then
+    for k, v in pairs(Enum.BagIndex) do
+      if type(k) == "string" and k:find("^CharacterBankTab") then add(v) end
+    end
+    add(Enum.BagIndex.Reagentbank)
+  end
+  local first = (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) + 1
+  for i = first, first + (NUM_BANKBAGSLOTS or 7) - 1 do add(i) end
+  local out = {}
+  for _, id in ipairs(ids) do
+    if (GetContainerNumSlots(id) or 0) > 0 then out[#out + 1] = id end
+  end
+  return out
+end
+
+-- Calls fn(bag, slot, itemID, count) for every item in the given bags.
+function ns.EachSlot(bagIDs, fn)
+  for _, bag in ipairs(bagIDs) do
+    for slot = 1, GetContainerNumSlots(bag) or 0 do
+      local info = GetContainerItemInfo and GetContainerItemInfo(bag, slot)
+      if info then
+        local id, count = ns.plain(info.itemID), ns.plain(info.stackCount)
+        if id and count and fn(bag, slot, id, count, info) == false then return end
+      end
+    end
+  end
+end
+
+local function countBags(bagIDs)
+  local counts = {}
+  ns.EachSlot(bagIDs, function(_, _, id, count) counts[id] = (counts[id] or 0) + count end)
+  return counts
+end
+
+function ns.BagCounts() return countBags(ns.InventoryBagIDs()) end
+
+-- The bank is only readable while it's open; remember what was in it.
+local bankOpen = false
+local function snapshotBank()
+  if not bankOpen then return end
+  ns.char.bank = countBags(ns.BankBagIDs())
+  ns.char.bankSeen = time()
+end
+ns.On("BANKFRAME_OPENED", function() bankOpen = true; snapshotBank(); ns.Fire("SUB_INVENTORY_CHANGED") end)
+ns.On("BANKFRAME_CLOSED", function() snapshotBank(); bankOpen = false; ns.Fire("SUB_INVENTORY_CHANGED") end)
+ns.On("PLAYERBANKSLOTS_CHANGED", function() snapshotBank() end)
+function ns.BankIsOpen() return bankOpen end
+
+function ns.BankCounts()
+  if bankOpen then snapshotBank() end
+  return ns.char.bank or {}
+end
+
+-- Inventory changes are bursty; coalesce them.
+local invPending = false
+ns.On("BAG_UPDATE_DELAYED", function()
+  if invPending then return end
+  invPending = true
+  C_Timer.After(0.3, function()
+    invPending = false
+    if bankOpen then snapshotBank() end
+    ns.Fire("SUB_INVENTORY_CHANGED")
+  end)
+end)
+
+-- ---------------------------------------------------------------------------------------------
+-- Other characters
+-- ---------------------------------------------------------------------------------------------
+local BAGBROTHER_HOSTS = { "Bagnon", "Bagnonium", "Combuctor", "BagBrother" }
+
+function ns.FindBagBrother()
+  for _, name in ipairs(BAGBROTHER_HOSTS) do
+    local bb = _G[name]
+    if type(bb) == "table" and type(bb.Owners) == "table" and type(bb.Owners.Iterate) == "function"
+      and bb.player ~= nil and type(bb.InventoryBags) == "table" and type(bb.BankBags) == "table" then
+      return bb, name
+    end
+  end
+end
+
+-- BagBrother stores "itemID" or "itemID:link fields;count" per slot.
+local function tally(counts, bag, wanted)
+  local list = type(bag) == "table" and (bag.items or bag)
+  if type(list) ~= "table" then return end
+  for slot, data in pairs(list) do
+    if tonumber(slot) then
+      local id = tonumber(data) or (type(data) == "string" and tonumber(data:match("^(%d+)")))
+      if id and wanted[id] then
+        local count = type(data) == "string" and tonumber(data:match(";(%d+)$")) or 1
+        counts[id] = (counts[id] or 0) + count
+      end
+    end
+  end
+end
+
+-- Returns { [itemID] = { {owner=, n=}, ... } } for characters other than this one.
+local function altsFromBagBrother(wanted)
+  local bb, result = ns.FindBagBrother(), {}
+  for _, owner in bb.Owners:Iterate() do
+    if not owner.isguild and owner ~= bb.player then
+      local cache, counts = owner.cache or {}, {}
+      for _, b in ipairs(bb.InventoryBags) do tally(counts, cache[b], wanted) end
+      for _, b in ipairs(bb.BankBags) do tally(counts, cache[b], wanted) end
+      tally(counts, cache.mail, wanted)
+      for id, n in pairs(counts) do
+        result[id] = result[id] or {}
+        table.insert(result[id], { owner = owner.name, n = n })
+      end
+    end
+  end
+  return result
+end
+
+local function altsFromSyndicator(wanted)
+  local api, result = Syndicator.API, {}
+  -- Syndicator's own key for this character ("Name-Realm"); else match on the name.
+  local meKey = type(api.GetCurrentCharacter) == "function" and api.GetCurrentCharacter() or nil
+  local myName, myFirst = ns.PlayerName(), (UnitName("player"))
+  local function isMe(c)
+    if meKey then return (tostring(c.character) .. "-" .. tostring(c.realmNormalized or "")) == meKey end
+    return c.character == myName or c.character == myFirst
+  end
+  for id in pairs(wanted) do
+    local ok, info = pcall(api.GetInventoryInfoByItemID, id, false, false)
+    if ok and type(info) == "table" then
+      for _, c in ipairs(info.characters or {}) do
+        if not isMe(c) then
+          local n = (c.bags or 0) + (c.bank or 0) + (c.mail or 0)
+          if n > 0 then
+            result[id] = result[id] or {}
+            table.insert(result[id], { owner = c.character, n = n })
+          end
+        end
+      end
+    end
+  end
+  return result
+end
+
+function ns.AltSourceName()
+  if ns.FindBagBrother() then return "BagBrother" end
+  if type(Syndicator) == "table" and type(Syndicator.API) == "table"
+    and type(Syndicator.API.GetInventoryInfoByItemID) == "function" then return "Syndicator" end
+end
+
+function ns.AltCounts(wanted)
+  local src = ns.AltSourceName()
+  local ok, result
+  if src == "BagBrother" then ok, result = pcall(altsFromBagBrother, wanted)
+  elseif src == "Syndicator" then ok, result = pcall(altsFromSyndicator, wanted) end
+  if ok and type(result) == "table" then return result end
+  return {}
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- The planner's pool: { [itemID] = { bags=, bank=, alts={ {owner, n} } } } for wanted items
+-- ---------------------------------------------------------------------------------------------
+function ns.BuildPool(wanted)
+  local bags, bank = ns.BagCounts(), ns.BankCounts()
+  local alts = ns.settings.useAltInventory and ns.AltCounts(wanted) or {}
+  local pool = {}
+  for id in pairs(wanted) do
+    local entry = { bags = bags[id] or 0, bank = bank[id] or 0, alts = {} }
+    for _, a in ipairs(alts[id] or {}) do entry.alts[#entry.alts + 1] = { owner = a.owner, n = a.n } end
+    pool[id] = entry
+  end
+  return pool
+end

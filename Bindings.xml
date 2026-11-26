@@ -1,0 +1,6 @@
+<Bindings>
+  <Binding name="CLICK SubassemblyCraftButton:LeftButton" header="SUBASSEMBLY" category="ADDONS" />
+  <Binding name="SUBASSEMBLY_TOGGLE" category="ADDONS">
+    Subassembly_Toggle()
+  </Binding>
+</Bindings>

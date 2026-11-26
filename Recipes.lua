@@ -1,0 +1,333 @@
+-- The recipe cache. Every time you open one of your profession windows, the recipes you know
+-- are read from the game and saved (account-wide, with which character knows what). Optional:
+-- SkillUpForever's API fills in recipes for professions you haven't opened yet and for alts it
+-- has seen. No frames here (the one timer frame is C_Timer).
+local _, ns = ...
+
+local C = C_TradeSkillUI
+
+-- English profession names for SkillUp's DB2 skill lines (display and window opening only).
+local SKILL_LINE_NAMES = {
+  [164] = "Blacksmithing", [165] = "Leatherworking", [171] = "Alchemy", [197] = "Tailoring",
+  [202] = "Engineering", [333] = "Enchanting", [185] = "Cooking", [129] = "First Aid",
+  [186] = "Mining", [40] = "Poisons", [356] = "Fishing", [755] = "Jewelcrafting",
+}
+-- The spell that opens a profession window, when it isn't named after the profession.
+local OPEN_SPELL_BY_NAME = { Mining = "Smelting" }
+
+local function now() return time() end
+
+local function charRecord(key, name)
+  local c = ns.db.characters[key]
+  if not c then
+    c = { name = name or "?", recipes = {}, profs = {} }
+    ns.db.characters[key] = c
+  end
+  if name and name ~= "?" then c.name = name end
+  c.seen = now()
+  return c
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Queries used by the planner
+-- ---------------------------------------------------------------------------------------------
+
+-- outputs index: [itemID] = { recipeID, ... }, rebuilt when the cache changes.
+local byOutput, dirty = {}, true
+function ns.RecipesChanged()
+  dirty = true
+  ns.Fire("SUB_RECIPES_CHANGED")
+end
+
+local function rebuild()
+  byOutput = {}
+  for id, r in pairs(ns.db.recipes) do
+    if r.output then
+      local list = byOutput[r.output]
+      if not list then list = {}; byOutput[r.output] = list end
+      list[#list + 1] = id
+    end
+  end
+  dirty = false
+end
+
+-- Who may craft recipeID: the current character if it knows it, else (opt-in) an alt.
+-- Returns charKey or nil.
+function ns.CrafterFor(recipeID)
+  local me = ns.CharKey()
+  local mine = ns.db.characters[me]
+  if mine and mine.recipes[recipeID] then return me end
+  if ns.settings.useAltRecipes then
+    for key, c in pairs(ns.db.characters) do
+      if key ~= me and c.recipes[recipeID] then return key end
+    end
+  end
+end
+
+-- Usable recipes that make itemID: { { recipeID=, recipe=, crafter= }, ... }
+function ns.RecipesFor(itemID)
+  if dirty then rebuild() end
+  local out = {}
+  for _, id in ipairs(byOutput[itemID] or {}) do
+    local crafter = ns.CrafterFor(id)
+    if crafter then out[#out + 1] = { recipeID = id, recipe = ns.db.recipes[id], crafter = crafter } end
+  end
+  return out
+end
+
+-- Every recipe a usable character knows: { [recipeID] = recipe }
+function ns.KnownRecipes()
+  local out = {}
+  for id, r in pairs(ns.db.recipes) do
+    if r.output and ns.CrafterFor(id) then out[id] = r end
+  end
+  return out
+end
+
+function ns.Profession(profKey)
+  return ns.db.professions[profKey]
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Reading the open profession window
+-- ---------------------------------------------------------------------------------------------
+
+-- The spell that opened the window: the player's last successful cast just before it showed.
+-- Only a cast that opened a closed window counts, and never a recipe (crafts also fire casts).
+local lastCast = { spellID = nil, t = 0 }
+local windowOpen, freshOpen = false, false
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+  if unit ~= "player" then return end
+  spellID = ns.plain(spellID)
+  if spellID and ns.db and ns.db.recipes[spellID] then return end
+  if spellID and C and C.GetRecipeInfo and C.GetRecipeInfo(spellID) then return end
+  lastCast.spellID, lastCast.t = spellID, GetTime()
+end)
+ns.On("TRADE_SKILL_SHOW", function()
+  if not windowOpen then freshOpen = GetTime() end
+  windowOpen = true
+end)
+ns.On("TRADE_SKILL_CLOSE", function() windowOpen = false end)
+-- switching profession inside an open window is also a fresh open
+ns.On("TRADE_SKILL_DATA_SOURCE_CHANGED", function() freshOpen = GetTime() end)
+
+local function currentProfession()
+  if not C then return end
+  local info
+  if C.GetChildProfessionInfo then
+    local child = C.GetChildProfessionInfo()
+    if child and ns.plain(child.professionID) and child.professionID > 0 then info = child end
+  end
+  if not info and C.GetBaseProfessionInfo then info = C.GetBaseProfessionInfo() end
+  if not info then return end
+  local name = ns.plain(info.parentProfessionName) or ns.plain(info.professionName)
+  if not name or name == "" then name = ns.plain(info.professionName) end
+  if not name or name == "" then return end
+  -- OpenTradeSkill wants the base profession's ID
+  local base = C.GetBaseProfessionInfo and C.GetBaseProfessionInfo()
+  local baseID = base and ns.plain(base.professionID)
+  if not baseID or baseID == 0 then baseID = ns.plain(info.professionID) end
+  return name, baseID, ns.plain(info.professionName)
+end
+ns.CurrentProfession = currentProfession
+
+local function isOwnWindow()
+  if not C then return false end
+  if C.IsTradeSkillLinked and C.IsTradeSkillLinked() then return false end
+  if C.IsTradeSkillGuild and C.IsTradeSkillGuild() then return false end
+  if C.IsNPCCrafting and C.IsNPCCrafting() then return false end
+  return true
+end
+
+local function readRecipe(id)
+  local info = C.GetRecipeInfo(id)
+  if not info or not ns.plain(info.learned) then return nil end
+  local schematic = C.GetRecipeSchematic(id, false)
+  if not schematic then return nil end
+  local reagents = {}
+  local BASIC = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic or 1
+  for _, slot in ipairs(schematic.reagentSlotSchematics or {}) do
+    local kind = ns.plain(slot.reagentType)
+    if (kind == nil or kind == BASIC) and slot.reagents and slot.reagents[1] then
+      local itemID, qty = ns.plain(slot.reagents[1].itemID), ns.plain(slot.quantityRequired)
+      if itemID and qty and qty > 0 then reagents[#reagents + 1] = { itemID, qty } end
+    end
+  end
+  local output = ns.plain(schematic.outputItemID)
+  local qmin, qmax = ns.plain(schematic.quantityMin) or 1, ns.plain(schematic.quantityMax) or 1
+  return {
+    name = ns.plain(info.name), icon = ns.plain(info.icon),
+    output = (output and output > 0) and output or nil,
+    yield = ((qmin + qmax) / 2 > 0) and (qmin + qmax) / 2 or 1,
+    reagents = reagents,
+  }
+end
+
+local scanning = false
+local function scan()
+  if scanning or not C or not isOwnWindow() then return end
+  if C.IsDataSourceChanging and C.IsDataSourceChanging() then
+    C_Timer.After(0.5, scan)
+    return
+  end
+  local profKey, skillLineID, windowName = currentProfession()
+  if not profKey then return end
+
+  local full = C.GetAllRecipeIDs ~= nil
+  local ids = full and C.GetAllRecipeIDs() or (C.GetFilteredRecipeIDs and C.GetFilteredRecipeIDs()) or {}
+  if #ids == 0 then return end
+
+  local prof = ns.db.professions[profKey] or {}
+  ns.db.professions[profKey] = prof
+  prof.name, prof.skillLineID = profKey, skillLineID or prof.skillLineID
+  prof.windowName = windowName
+  if freshOpen and lastCast.spellID and math.abs(lastCast.t - freshOpen) < 3 then prof.spell = lastCast.spellID end
+  freshOpen = false
+
+  local me = charRecord(ns.CharKey(), ns.PlayerName())
+  me.profs[profKey] = true
+  local seen = {}
+  scanning = true
+  local i, changed = 1, false
+  local function step()
+    local stop = math.min(i + 63, #ids) -- 64 per frame: reading them all at once stalls the window
+    for n = i, stop do
+      local id = ids[n]
+      local ok, r = pcall(readRecipe, id)
+      if ok and r then
+        r.prof, r.src, r.seen = profKey, "scan", now()
+        local old = ns.db.recipes[id]
+        if not old or old.src ~= "scan" or #old.reagents ~= #r.reagents or old.output ~= r.output then changed = true end
+        if old and old.itemName then r.itemName = old.itemName end
+        ns.db.recipes[id] = r
+        me.recipes[id] = true
+        seen[id] = true
+      end
+    end
+    i = stop + 1
+    if i <= #ids then
+      C_Timer.After(0, step)
+      return
+    end
+    -- A full list also tells us what this character no longer knows in this profession.
+    if full then
+      for id in pairs(me.recipes) do
+        local r = ns.db.recipes[id]
+        if r and r.prof == profKey and not seen[id] then me.recipes[id] = nil; changed = true end
+      end
+    end
+    scanning = false
+    ns.lastScan = { prof = profKey, count = ns.Count(seen), full = full, t = now() }
+    if changed then ns.RecipesChanged() end
+  end
+  step()
+end
+
+local pendingScan = false
+local function queueScan()
+  if pendingScan then return end
+  pendingScan = true
+  C_Timer.After(0.3, function() pendingScan = false; scan() end) -- schematics can lag a frame
+end
+ns.On("TRADE_SKILL_SHOW", queueScan)
+ns.On("TRADE_SKILL_LIST_UPDATE", queueScan)
+ns.On("TRADE_SKILL_DATA_SOURCE_CHANGED", queueScan)
+ns.On("NEW_RECIPE_LEARNED", queueScan)
+
+-- ---------------------------------------------------------------------------------------------
+-- Optional: SkillUpForever (recipes for professions not opened yet, and alts it has seen)
+-- ---------------------------------------------------------------------------------------------
+
+local function skillUpAPI()
+  local api = type(SkillUpForever) == "table" and SkillUpForever.API
+  if type(api) == "table" and type(api.Recipe) == "function" and type(api.Recipes) == "function"
+    and type(api.Characters) == "function" and type(api.Knows) == "function" then
+    return api
+  end
+end
+ns.SkillUpAPI = skillUpAPI
+
+local function spellName(id)
+  if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+  return GetSpellInfo and (GetSpellInfo(id))
+end
+
+-- SkillUp keys characters as "Name-Server..."; we key by GUID. The current character maps
+-- through ForeverCore.CharacterKey(); others by first name, else a SkillUp-only record.
+local function ourKeyFor(skKey, currentSkKey)
+  if skKey == currentSkKey then return ns.CharKey(), ns.PlayerName() end
+  local first = skKey:match("^([^%-]+)")
+  for key, c in pairs(ns.db.characters) do
+    if c.name and first and (c.name == first or c.name:match("^(%S+)") == first) then return key, c.name end
+  end
+  return "skillup:" .. skKey, first
+end
+
+function ns.ImportSkillUp()
+  local api = skillUpAPI()
+  if not api or not ns.settings.useSkillUp then return 0 end
+  local ok, chars, reason = pcall(api.Characters)
+  if ok and chars == nil and reason == "loading" then return -1 end
+  if not ok or type(chars) ~= "table" then return 0 end
+  local okIDs, ids = pcall(api.Recipes)
+  if not okIDs or type(ids) ~= "table" then return 0 end
+  local currentSkKey = type(ForeverCore) == "table" and type(ForeverCore.CharacterKey) == "function"
+    and select(2, pcall(ForeverCore.CharacterKey)) or nil
+
+  local added = 0
+  for _, skKey in ipairs(chars) do
+    if type(skKey) == "string" then
+      local key, name = ourKeyFor(skKey, currentSkKey)
+      local rec
+      for _, id in ipairs(ids) do
+        local okK, knows = pcall(api.Knows, skKey, id)
+        if okK and knows then
+          local existing = ns.db.recipes[id]
+          if not existing then
+            local okR, r = pcall(api.Recipe, id)
+            if okR and type(r) == "table" and type(r.output) == "table" and r.output.itemID then
+              local reagents = {}
+              for _, g in ipairs(r.reagents or {}) do reagents[#reagents + 1] = { g.itemID, g.quantity } end
+              local profKey = SKILL_LINE_NAMES[r.skillLineID] or ("skill " .. tostring(r.skillLineID))
+              ns.db.recipes[id] = { name = spellName(id), output = r.output.itemID, yield = r.output.quantity or 1,
+                reagents = reagents, prof = profKey, src = "skillup", seen = now() }
+              if not ns.db.professions[profKey] then ns.db.professions[profKey] = { name = profKey } end
+              added = added + 1
+            end
+          end
+          if ns.db.recipes[id] then
+            rec = rec or charRecord(key, name)
+            if not rec.recipes[id] then rec.recipes[id] = true; added = added + 1 end
+            rec.profs[ns.db.recipes[id].prof] = true
+          end
+        end
+      end
+    end
+  end
+  if added > 0 then ns.RecipesChanged() end
+  return added
+end
+
+-- Names the same profession goes by (SkillUp's English name vs the window's).
+local ALIASES = { Mining = "Smelting", Smelting = "Mining" }
+function ns.SameProfession(a, b)
+  return a ~= nil and (a == b or ALIASES[a] == b)
+end
+
+-- The spell (ID or name) that opens a profession's window.
+function ns.OpenSpellFor(profKey)
+  local p = ns.db.professions[profKey]
+  if p and p.spell then return p.spell end
+  return OPEN_SPELL_BY_NAME[profKey] or profKey
+end
+
+ns.On("SUB_LOGIN", function()
+  charRecord(ns.CharKey(), ns.PlayerName())
+  local tries = 0
+  local function import()
+    tries = tries + 1
+    local ok, n = pcall(ns.ImportSkillUp)
+    if ok and n == -1 and tries < 6 then C_Timer.After(10, import) end -- SkillUp still loading
+  end
+  C_Timer.After(5, import) -- after SkillUp has loaded its data
+end)

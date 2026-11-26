@@ -1,0 +1,26 @@
+## Interface: 16001
+## Title: Subassembly
+## Notes: Crafting planner for WoW Forever: prices the whole component tree from your last AH scan, shows what making each part saves, builds the shopping list and queues the crafts across professions.
+## Author: 42nd Design
+## Version: @project-version@
+## IconTexture: Interface\AddOns\Subassembly\media\icon
+## SavedVariables: SubassemblyDB
+## SavedVariablesPerCharacter: SubassemblyCharDB
+## OptionalDeps: Auctionator, TradeSkillMaster, Countinghouse, SkillUpForever, ForeverCore, Bagnon, BagBrother, Syndicator
+## AddonCompartmentFunc: Subassembly_OnAddonCompartmentClick
+## X-License: MIT
+## X-Website: https://github.com/42ndDesign/Subassembly
+
+Core.lua
+Util.lua
+Planner.lua
+Recipes.lua
+Prices.lua
+Inventory.lua
+Model.lua
+Queue.lua
+Logistics.lua
+UIWidgets.lua
+UI.lua
+UITabs.lua
+Options.lua
