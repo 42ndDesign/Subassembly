@@ -1,14 +1,20 @@
--- The main window: tabs (Plan, Shopping, Queue, Opportunities), footer with totals and the
--- Craft Next button, docking beside the profession window / AH, and the Plan tab itself.
+-- The main window: a narrow panel that docks beside the profession window or the AH.
+-- Top to bottom: plan picker + quantity, Cost/Sells/Profit tiles, the "Next" card (the one
+-- bright button: Craft Next, or the errand for the window you have open), view tabs (Tree,
+-- Shopping, Queue, Opportunities) and a footer. Also the Tree view itself.
 local _, ns = ...
 local W = ns.W
+local unpack = unpack or table.unpack
 
-local WIDTH, HEIGHT = 840, 540
+local WIDTH, HEIGHT = 380, 640
+local PAD = 10
+local INNER = WIDTH - 2 * PAD
 local frame, tabs, pages, current = nil, {}, {}, nil
 local autoOpened, hiddenForCombat = false, false
+local VIEWS = { "Tree", "Shopping", "Queue", "Opportunities" }
 
 -- ---------------------------------------------------------------------------------------------
--- Window
+-- Window position and docking
 -- ---------------------------------------------------------------------------------------------
 local function savePosition()
   local point, _, rel, x, y = frame:GetPoint()
@@ -26,6 +32,7 @@ local function dockTarget()
   if not ns.settings.dock then return end
   if AuctionHouseFrame and AuctionHouseFrame:IsShown() then return AuctionHouseFrame end
   if ProfessionsFrame and ProfessionsFrame:IsShown() then return ProfessionsFrame end
+  if BankFrame and BankFrame:IsShown() and ns.BankIsOpen() then return BankFrame end
 end
 
 function ns.Dock()
@@ -34,46 +41,324 @@ function ns.Dock()
   frame.docked = target ~= nil
   if target then
     frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", target, "TOPRIGHT", 4, 0)
+    -- Forever's profession window has a column of profession tabs past its right edge
+    local gap = (target == ProfessionsFrame) and 66 or 4
+    frame:SetPoint("TOPLEFT", target, "TOPRIGHT", gap, 0)
   else
     restorePosition()
   end
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Selected plan
+-- ---------------------------------------------------------------------------------------------
+local selectedPlan
+local collapsed = {} -- [planID .. ":" .. path] = true
+
+local function selectedEntry()
+  local m = ns.model
+  if not m then return end
+  for _, e in ipairs(m.plans) do
+    if e.plan.id == selectedPlan then return e end
+  end
+  local first = m.plans[1]
+  if first then selectedPlan = first.plan.id end
+  return first
+end
+
+function ns.SelectPlan(id)
+  selectedPlan = id
+  ns.RefreshWindow()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- The Next card: what to do now, and the button that does it
+-- ---------------------------------------------------------------------------------------------
+local function plural(n, word) return n .. " " .. word .. (n == 1 and "" or "s") end
+
+local function countGrab(m)
+  local n = 0
+  for _ in pairs(m.alloc.grab) do n = n + 1 end
+  return n
+end
+
+local function countMail(m)
+  local n = 0
+  for _, box in pairs(m.alloc.mail) do for _ in pairs(box) do n = n + 1 end end
+  return n
+end
+
+local function ahTotal(m)
+  local t = 0
+  for _, r in ipairs(m.ahRows) do t = t + (r.total or 0) end
+  return t
+end
+
+-- What the card shows: { label, headline, reason, craft = true (Craft Next is the primary) or
+-- action = { text, fn, enabled }, secondary = { text, fn, tip } }.
+function ns.NextCard()
+  local m = ns.model
+  if not m or #m.plans == 0 then
+    return { label = "NEXT", headline = "Nothing planned",
+      reason = "Select a recipe in a profession window and press Add to Subassembly.",
+      action = { text = "+ Selected recipe", enabled = ns.SelectedRecipeOutput() ~= nil,
+        fn = function() local p = ns.AddSelectedRecipe(ns.CreateBoxQty()); if p then ns.SelectPlan(p.id) end end } }
+  end
+
+  -- An errand window is open and there's something to do there.
+  if AuctionHouseFrame and AuctionHouseFrame:IsShown() and #m.ahRows > 0 then
+    local lists = ns.HasAuctionatorLists()
+    return { label = "NEXT · AT THE AUCTION HOUSE",
+      headline = ("Buy %s for %s"):format(plural(#m.ahRows, "item"), ns.Money(ahTotal(m))),
+      reason = lists and "Searches them all in Auctionator's Shopping tab. You click Buy there."
+        or "Install Auctionator to search them all at once. The Shopping tab lists them.",
+      action = { text = "Search in Auctionator", enabled = lists, fn = ns.ExportShoppingList },
+      secondary = { text = "Live prices", fn = ns.QuoteShoppingList,
+        tip = "Walks the real listings for each item and quantity. Quotes replace the scan price for 10 minutes." } }
+  end
+  if ns.BankIsOpen() and next(m.alloc.grab) then
+    return { label = "NEXT · AT THE BANK", headline = "Take " .. plural(countGrab(m), "item") .. " from your bank",
+      reason = "Crafting only uses your bags, so these move there.",
+      action = { text = "Grab from bank", enabled = true, fn = ns.GrabFromBank } }
+  end
+  if MerchantFrame and MerchantFrame:IsShown() and #m.vendorRows > 0 then
+    return { label = "NEXT · AT THE VENDOR", headline = "Buy " .. plural(#m.vendorRows, "reagent") .. " here",
+      reason = "Buys what this vendor sells from your list, in whole bundles.",
+      action = { text = "Buy from vendor", enabled = true, fn = function() ns.BuyFromVendor(false) end } }
+  end
+
+  local action = ns.NextAction()
+  local card = { label = "NEXT", craft = true }
+  local idx
+  for i, s in ipairs(m.steps) do if s == action.step then idx = i end end
+  if idx then card.label = ("NEXT · STEP %d OF %d"):format(idx, #m.steps) end
+
+  if action.kind == "craft" then
+    card.headline = ("Craft %d × %s"):format(action.n, action.step.recipe.name or "?")
+    card.reason = action.step.prof .. " is open and the materials are in your bags."
+    card.ready = true
+  elseif action.kind == "open" then
+    card.headline = "Open " .. action.step.prof
+    card.reason = ("Next: %s ×%d. Craft Next opens %s first."):format(action.step.recipe.name or "?",
+      math.min(action.step.ready, action.step.crafts), action.step.prof)
+    card.ready = true
+  elseif action.kind == "done" and #m.steps == 0 then
+    card.headline = "All done"
+    card.reason = "Everything planned is made. Clear finished plans from the plan menu."
+  elseif action.step and not action.step.mine then
+    card.headline = "Waiting on " .. ns.CharName(action.step.crafter)
+    card.reason = action.reason
+  elseif action.reason == "In combat." or action.reason == "Crafting..." then
+    card.headline = action.reason == "In combat." and "In combat" or "Crafting…"
+    card.reason = action.reason == "In combat." and "Craft Next works again after combat." or "Press again when this batch finishes."
+  else
+    card.headline = "Get the materials"
+    local bits = {}
+    if #m.shopping > 0 then bits[#bits + 1] = ("%s to buy (%s)"):format(plural(#m.shopping, "item"), ns.Money(m.buyTotal)) end
+    local g, mail = countGrab(m), countMail(m)
+    if g > 0 then bits[#bits + 1] = g .. " in your bank" end
+    if mail > 0 then bits[#bits + 1] = mail .. " to mail from alts" end
+    card.reason = (#bits > 0 and table.concat(bits, ", ") .. ". " or "") .. "See Shopping."
+  end
+  return card
+end
+
+local function keyHint()
+  local key = GetBindingKey and GetBindingKey("CLICK SubassemblyCraftButton:LeftButton")
+  return key and (" |cffaaaaaa[" .. key .. "]|r") or ""
+end
+
+local function craftLabel()
+  local action = ns.NextAction()
+  if action.kind == "craft" then return ("Craft %d × %s"):format(action.n, action.step.recipe.name or "?") end
+  if action.kind == "open" then return "Open " .. action.step.prof end
+  return "Craft Next"
+end
+
+-- Craft Next lives in the card when crafting is the next thing, else in the footer.
+-- It's a secure button: only move it out of combat.
+local function placeCraft(inCard, bright)
+  local craft = frame.craft
+  if InCombatLockdown() then return end
+  craft:ClearAllPoints()
+  if inCard then
+    craft:SetSize(INNER - 20, 32)
+    craft:SetPoint("BOTTOMLEFT", frame.card, "BOTTOMLEFT", 10, 10)
+  else
+    craft:SetSize(150, 22)
+    craft:SetPoint("BOTTOMRIGHT", -PAD, 8)
+  end
+  W.StyleButton(craft, (inCard and bright) and "primary" or "quiet")
+end
+
+local function refreshCard()
+  local card = frame.card
+  local c = ns.NextCard()
+  card.label:SetText(c.label)
+  card.headline:SetText(c.headline)
+  card.reason:SetText(c.reason or "")
+  card.action:Hide(); card.secondary:Hide()
+  if c.craft then
+    placeCraft(true, c.ready)
+  else
+    placeCraft(false)
+    local a = card.action
+    a:SetText(c.action.text)
+    a:SetEnabled(c.action.enabled and true or false)
+    a:SetScript("OnClick", function() c.action.fn(); ns.Invalidate() end)
+    a:ClearAllPoints()
+    a:SetPoint("BOTTOMLEFT", 10, 10)
+    a:SetSize(c.secondary and (INNER - 20 - 104) or (INNER - 20), 32)
+    a:Show()
+    if c.secondary then
+      local s = card.secondary
+      s:SetText(c.secondary.text)
+      s:SetScript("OnClick", c.secondary.fn)
+      W.Tip(s, c.secondary.text, c.secondary.tip)
+      s:Show()
+    end
+  end
+  frame.craft:SetText(craftLabel() .. keyHint())
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Header: plan picker, quantity, tiles
+-- ---------------------------------------------------------------------------------------------
+local function refreshHeader()
+  local m = ns.model
+  local e = selectedEntry()
+  local sel, tiles = frame.selector, frame.tiles
+  if not e then
+    sel.icon:SetTexture(134400) -- question mark
+    sel.name:SetText("No plans yet")
+    sel.sub:SetText("Add one from a profession window")
+    frame.qty:SetText("")
+    for _, t in ipairs(tiles) do t.value:SetText("|cff888888-|r") end
+    return
+  end
+  local plan = e.plan
+  sel.icon:SetTexture(ns.ItemIcon(plan.itemID))
+  sel.name:SetText(ns.ItemName(plan.itemID))
+  local others = #m.plans - 1
+  sel.sub:SetText(("%d of %d made%s"):format(plan.made or 0, plan.qty,
+    others > 0 and (" · " .. plural(others, "more plan")) or ""))
+  if not frame.qty:HasFocus() then frame.qty:SetText(plan.qty) end
+  local r = e.root
+  tiles[1].value:SetText(r and r.cost and ns.Money(r.cost) or "|cff888888-|r")
+  tiles[2].value:SetText(r and r.revenue and ns.Money(r.revenue) or "|cff888888-|r")
+  if r and r.profit then
+    tiles[3].value:SetText(ns.SignedMoney(r.profit))
+    tiles[3].sub:SetText(r.margin and (math.floor(r.margin * 100 + 0.5) .. "% margin") or "")
+  else
+    tiles[3].value:SetText(r and "|cffff8040incomplete|r" or "|cff40ff40made|r")
+    tiles[3].sub:SetText("")
+  end
+end
+
+local function refreshTabs()
+  local m = ns.model
+  local counts = {
+    Shopping = m and (#m.shopping + countGrab(m) + countMail(m)) or 0,
+    Queue = m and #m.steps or 0,
+  }
+  for _, name in ipairs(VIEWS) do
+    local n = counts[name]
+    tabs[name]:SetText(name .. ((n and n > 0) and (" |cffaaaaaa" .. n .. "|r") or ""))
+    W.StyleButton(tabs[name], name == current and "tabOn" or "tabOff")
+  end
+end
+
+function ns.RefreshWindow()
+  if not frame or not frame:IsShown() then return end
+  refreshHeader()
+  refreshCard()
+  refreshTabs()
+  if frame.menu:IsShown() then frame.menu:Refresh() end
+  if pages[current] and pages[current].Refresh then pages[current]:Refresh() end
+  frame.hint:SetText(pages[current] and pages[current].hint or "")
+end
+
 function ns.SelectTab(name)
+  if not pages[name] then name = "Tree" end
   current = name
   for n, page in pairs(pages) do page:SetShown(n == name) end
-  for n, tab in pairs(tabs) do
-    if n == name then tab:LockHighlight() else tab:UnlockHighlight() end
-  end
-  if pages[name] and pages[name].Refresh then pages[name]:Refresh() end
+  ns.RefreshWindow()
 end
 
-local function refreshFooter()
-  if not frame then return end
-  local m = ns.model
-  if not m then frame.summary:SetText("") return end
-  local parts = {}
-  if #m.plans > 0 then
-    parts[#parts + 1] = ("Cost %s"):format(ns.Money(m.cost))
-    parts[#parts + 1] = ("Sells for %s"):format(ns.Money(m.revenue))
-    parts[#parts + 1] = ("Profit %s"):format(m.profit and ns.SignedMoney(m.profit) or "|cff888888incomplete|r")
-    parts[#parts + 1] = ("To buy %s"):format(ns.Money(m.buyTotal))
-  else
-    parts[#parts + 1] = "Add something to make on the Plan tab."
+-- ---------------------------------------------------------------------------------------------
+-- Plan menu (drops down from the picker)
+-- ---------------------------------------------------------------------------------------------
+local MENU_ROWS = 8
+
+local function buildMenu()
+  local menu = W.Panel(frame, { 0.05, 0.045, 0.035, 0.98 }, W.COLOR.trim)
+  menu:SetFrameStrata("DIALOG")
+  menu:SetWidth(INNER)
+  menu:SetPoint("TOPLEFT", frame.selector, "BOTTOMLEFT", 0, -2)
+  menu:EnableMouse(true)
+  menu:Hide()
+  menu.rows = {}
+  for i = 1, MENU_ROWS do
+    local row = CreateFrame("Button", nil, menu)
+    row:SetSize(INNER - 12, 22)
+    row:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 22)
+    local hl = row:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.07)
+    row.sel = row:CreateTexture(nil, "BACKGROUND"); row.sel:SetAllPoints(); row.sel:SetColorTexture(1, 0.82, 0, 0.12)
+    row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(16, 16); row.icon:SetPoint("LEFT", 2, 0)
+    row.remove = CreateFrame("Button", nil, row, "UIPanelCloseButton")
+    row.remove:SetSize(20, 20); row.remove:SetPoint("RIGHT", 0, 0)
+    row.count = W.Text(row, "GameFontHighlightSmall", "RIGHT")
+    row.count:SetPoint("RIGHT", row.remove, "LEFT", -4, 0); row.count:SetWidth(50)
+    row.name = W.Text(row, "GameFontHighlight")
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0); row.name:SetPoint("RIGHT", row.count, "LEFT", -4, 0)
+    menu.rows[i] = row
   end
-  frame.summary:SetText(table.concat(parts, "    "))
-  local action = ns.NextAction()
-  local label = "Craft Next"
-  if action.kind == "craft" then
-    label = ("Craft %d x %s"):format(action.n, action.step.recipe.name or "?")
-  elseif action.kind == "open" then
-    label = "Open " .. action.step.prof
+  local add = W.FlatButton(menu, "+ Selected recipe", 120, 20, "quiet")
+  local clear = W.FlatButton(menu, "Clear finished", 106, 20, "quiet")
+  local reset = W.FlatButton(menu, "Reset choices", 106, 20, "quiet")
+  add:SetScript("OnClick", function()
+    local p = ns.AddSelectedRecipe(ns.CreateBoxQty()); if p then selectedPlan = p.id end
+  end)
+  clear:SetScript("OnClick", ns.ClearFinishedPlans)
+  reset:SetScript("OnClick", function()
+    local e = selectedEntry()
+    if e then wipe(e.plan.overrides); ns.Fire("SUB_PLAN_CHANGED") end
+  end)
+  W.Tip(add, "+ Selected recipe", "Plan the recipe selected in the profession window, using the quantity in its Create box.")
+  W.Tip(reset, "Reset choices", "Undo your Make/Buy switches for this plan.")
+
+  function menu:Refresh()
+    local plans = ns.model and ns.model.plans or {}
+    local shown = math.min(#plans, MENU_ROWS)
+    for i, row in ipairs(self.rows) do
+      local e = plans[i]
+      if e then
+        local plan = e.plan
+        row.icon:SetTexture(ns.ItemIcon(plan.itemID))
+        row.name:SetText(ns.ItemName(plan.itemID))
+        local done = (plan.made or 0) >= plan.qty
+        row.count:SetText(done and "|cff40ff40done|r" or ((plan.made or 0) .. "/" .. plan.qty))
+        row.sel:SetShown(plan.id == selectedPlan)
+        row:SetScript("OnClick", function() menu:Hide(); ns.SelectPlan(plan.id) end)
+        row.remove:SetScript("OnClick", function() ns.RemovePlan(plan.id) end)
+        row:Show()
+      else
+        row:Hide()
+      end
+    end
+    local y = -6 - shown * 22 - 6
+    add:ClearAllPoints(); add:SetPoint("TOPLEFT", 6, y)
+    clear:ClearAllPoints(); clear:SetPoint("LEFT", add, "RIGHT", 6, 0)
+    reset:ClearAllPoints(); reset:SetPoint("LEFT", clear, "RIGHT", 6, 0)
+    add:SetEnabled(ns.SelectedRecipeOutput() ~= nil)
+    self:SetHeight(-y + 26)
   end
-  frame.craft:SetText(label)
-  frame.nextText:SetText(action.kind == "wait" and action.reason or "")
+  frame.menu = menu
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Build
+-- ---------------------------------------------------------------------------------------------
 local function build()
   frame = CreateFrame("Frame", "SubassemblyFrame", UIParent, "BasicFrameTemplateWithInset")
   frame:SetSize(WIDTH, HEIGHT)
@@ -95,34 +380,78 @@ local function build()
   end
   title:SetText("Subassembly")
 
-  local x = 12
-  for _, name in ipairs({ "Plan", "Shopping", "Queue", "Opportunities" }) do
-    local tab = W.Button(frame, name, 110, 22)
-    tab:SetPoint("TOPLEFT", x, -28)
-    tab:SetScript("OnClick", function() ns.SelectTab(name) end)
-    tabs[name] = tab
-    x = x + 114
+  -- plan picker + quantity
+  local sel = CreateFrame("Button", nil, frame, W.BACKDROP_TEMPLATE)
+  W.SetBackdrop(sel, W.COLOR.panel, W.COLOR.dimTrim)
+  sel:SetSize(INNER - 50, 40)
+  sel:SetPoint("TOPLEFT", PAD, -30)
+  local selHl = sel:CreateTexture(nil, "HIGHLIGHT"); selHl:SetAllPoints(); selHl:SetColorTexture(1, 0.85, 0.4, 0.06)
+  sel.icon = sel:CreateTexture(nil, "ARTWORK"); sel.icon:SetSize(30, 30); sel.icon:SetPoint("LEFT", 5, 0)
+  -- (Friz Quadrata has no arrow glyphs: use the game's arrow texture)
+  sel.arrow = sel:CreateTexture(nil, "ARTWORK")
+  sel.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+  sel.arrow:SetSize(14, 14)
+  sel.arrow:SetPoint("RIGHT", -8, -2)
+  sel.name = W.Text(sel, "GameFontNormal")
+  sel.name:SetPoint("TOPLEFT", sel.icon, "TOPRIGHT", 8, -1); sel.name:SetPoint("RIGHT", sel.arrow, "LEFT", -6, 0)
+  sel.sub = W.Text(sel, "GameFontDisableSmall")
+  sel.sub:SetPoint("BOTTOMLEFT", sel.icon, "BOTTOMRIGHT", 8, 1); sel.sub:SetPoint("RIGHT", sel.arrow, "LEFT", -6, 0)
+  sel:SetScript("OnClick", function()
+    if frame.menu:IsShown() then frame.menu:Hide() else frame.menu:Refresh(); frame.menu:Show() end
+  end)
+  W.Tip(sel, "Plans", "Switch plans, add the selected recipe, clear finished plans or reset your choices.")
+  frame.selector = sel
+
+  local qty = W.EditBox(frame, 34, true)
+  qty:SetPoint("RIGHT", frame, "TOPRIGHT", -PAD - 2, -50)
+  qty:SetJustifyH("CENTER")
+  qty:SetScript("OnEnterPressed", function(self)
+    local e = selectedEntry()
+    if e then ns.SetPlanQty(e.plan.id, tonumber(self:GetText()) or e.plan.qty) end
+    self:ClearFocus()
+  end)
+  W.Tip(qty, "Quantity", "How many to make. Press Enter to apply.")
+  local x = W.Text(frame, "GameFontDisable", "RIGHT")
+  x:SetPoint("RIGHT", qty, "LEFT", -6, 0)
+  x:SetText("×")
+  frame.qty = qty
+
+  -- tiles
+  frame.tiles = {}
+  local tileW = (INNER - 12) / 3
+  for i, label in ipairs({ "Cost", "Sells for", "Profit" }) do
+    local t = W.Panel(frame, W.COLOR.panel, W.COLOR.none)
+    t:SetSize(tileW, 36)
+    t:SetPoint("TOPLEFT", PAD + (i - 1) * (tileW + 6), -76)
+    t.label = W.Text(t, "GameFontDisableSmall"); t.label:SetPoint("TOPLEFT", 6, -4); t.label:SetText(label)
+    t.value = W.Text(t, "GameFontHighlight"); t.value:SetPoint("BOTTOMLEFT", 6, 4); t.value:SetPoint("RIGHT", -4, 0)
+    t.sub = W.Text(t, "GameFontDisableSmall", "RIGHT"); t.sub:SetPoint("TOPRIGHT", -6, -4)
+    frame.tiles[i] = t
   end
-  local opts = W.Button(frame, "Options", 80, 22)
-  opts:SetPoint("TOPRIGHT", -12, -28)
-  opts:SetScript("OnClick", function() ns.OpenOptions() end)
+  frame.profitText = frame.tiles[3].value
 
-  -- footer
-  frame.summary = W.Text(frame, "GameFontHighlight")
-  frame.summary:SetPoint("BOTTOMLEFT", 14, 30)
-  frame.summary:SetWidth(WIDTH - 220)
-  frame.nextText = W.Text(frame, "GameFontDisableSmall")
-  frame.nextText:SetPoint("BOTTOMLEFT", 14, 12)
-  frame.nextText:SetWidth(WIDTH - 220)
+  -- next card
+  local card = W.Panel(frame, W.COLOR.card, W.COLOR.bright)
+  card:SetSize(INNER, 112)
+  card:SetPoint("TOPLEFT", PAD, -118)
+  card.label = W.Text(card, "GameFontDisableSmall"); card.label:SetPoint("TOPLEFT", 10, -8)
+  card.headline = W.Text(card, "GameFontNormalLarge"); card.headline:SetPoint("TOPLEFT", 10, -22); card.headline:SetWidth(INNER - 20)
+  card.reason = W.Text(card, "GameFontHighlightSmall")
+  card.reason:SetPoint("TOPLEFT", 10, -44); card.reason:SetWidth(INNER - 20); card.reason:SetHeight(24)
+  card.reason:SetWordWrap(true); card.reason:SetJustifyV("TOP")
+  card.action = W.FlatButton(card, "", INNER - 20, 32, "primary")
+  card.secondary = W.FlatButton(card, "", 98, 32, "quiet")
+  card.secondary:SetPoint("BOTTOMRIGHT", -10, 10)
+  frame.card = card
 
-  local craft = ns.CreateCraftButton("SubassemblyWindowCraftButton", frame, "UIPanelButtonTemplate")
-  craft:SetSize(190, 30)
-  craft:SetPoint("BOTTOMRIGHT", -12, 10)
+  local craft = ns.CreateCraftButton("SubassemblyWindowCraftButton", frame, W.BACKDROP_TEMPLATE)
+  W.StyleButton(craft, "primary")
   craft:SetText("Craft Next")
+  craft:SetFrameLevel((card:GetFrameLevel() or 0) + 5)
   craft:HookScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText("Craft Next", 1, 1, 1)
-    GameTooltip:AddLine("Crafts the next step you have materials for, or opens its profession first.", nil, nil, nil, true)
+    GameTooltip:AddLine("Crafts the next step you have materials for, or opens its profession first. One press per batch.", nil, nil, nil, true)
     local key = GetBindingKey("CLICK SubassemblyCraftButton:LeftButton")
     GameTooltip:AddLine(key and ("Key: " .. key) or "Bind a key: Esc > Options > Keybindings > AddOns > Subassembly.", 0.6, 0.8, 1, true)
     GameTooltip:Show()
@@ -130,23 +459,49 @@ local function build()
   craft:HookScript("OnLeave", GameTooltip_Hide)
   frame.craft = craft
 
-  for _, name in ipairs({ "Plan", "Shopping", "Queue", "Opportunities" }) do
+  -- view tabs
+  local tx = PAD
+  for _, name in ipairs(VIEWS) do
+    local w = ({ Tree = 62, Shopping = 98, Queue = 80, Opportunities = 112 })[name]
+    local tab = W.FlatButton(frame, name, w, 24, "tabOff")
+    tab:SetPoint("TOPLEFT", tx, -238)
+    tab:SetScript("OnClick", function() ns.SelectTab(name) end)
+    tabs[name] = tab
+    tx = tx + w + 2
+  end
+  local line = frame:CreateTexture(nil, "ARTWORK")
+  line:SetColorTexture(unpack(W.COLOR.trim))
+  line:SetHeight(1)
+  line:SetPoint("TOPLEFT", PAD, -262)
+  line:SetPoint("TOPRIGHT", -PAD, -262)
+
+  for _, name in ipairs(VIEWS) do
     local page = CreateFrame("Frame", nil, frame)
-    page:SetPoint("TOPLEFT", 10, -56)
-    page:SetPoint("BOTTOMRIGHT", -10, 48)
+    page:SetPoint("TOPLEFT", PAD, -266)
+    page:SetPoint("BOTTOMRIGHT", -PAD, 34)
     page:Hide()
     pages[name] = page
     local builder = ns["Build" .. name .. "Page"]
-    if builder then builder(page) end
+    if builder then builder(page, INNER) end
   end
+
+  -- footer
+  local opts = W.FlatButton(frame, "Options", 64, 22, "plain")
+  opts:SetPoint("BOTTOMLEFT", PAD - 4, 8)
+  opts:SetScript("OnClick", function() ns.OpenOptions() end)
+  frame.hint = W.Text(frame, "GameFontDisableSmall")
+  frame.hint:SetPoint("LEFT", opts, "RIGHT", 4, 0)
+  frame.hint:SetWidth(INNER - 64 - 160)
+
+  buildMenu()
 
   frame:SetScript("OnShow", function()
     ns.Dock()
     ns.Invalidate()
-    ns.SelectTab(current or "Plan")
+    ns.SelectTab(current or "Tree")
   end)
-  frame:SetScript("OnHide", function() autoOpened = false end)
-  ns.SelectTab("Plan")
+  frame:SetScript("OnHide", function() autoOpened = false; frame.menu:Hide() end)
+  current = "Tree"
   frame:Hide()
 end
 
@@ -164,15 +519,13 @@ function ns.ToggleWindow()
   end
 end
 
-ns.On("SUB_MODEL_UPDATED", function()
-  if not frame or not frame:IsShown() then return end
-  refreshFooter()
-  if pages[current] and pages[current].Refresh then pages[current]:Refresh() end
-end)
-ns.On("SUB_ITEM_LOADED", function()
-  if frame and frame:IsShown() and pages[current] and pages[current].Refresh then pages[current]:Refresh() end
-end)
-ns.On("UNIT_SPELLCAST_STOP", function(unit) if unit == "player" then refreshFooter() end end)
+ns.On("SUB_MODEL_UPDATED", ns.RefreshWindow)
+ns.On("SUB_ITEM_LOADED", ns.RefreshWindow)
+ns.On("UNIT_SPELLCAST_STOP", function(unit) if unit == "player" then ns.RefreshWindow() end end)
+for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED",
+  "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "UPDATE_BINDINGS" }) do
+  ns.On(ev, function() C_Timer.After(0, ns.RefreshWindow) end)
+end
 
 -- The window holds a secure button, so it can't be shown or hidden in combat: hide it as
 -- combat starts and bring it back after.
@@ -202,49 +555,132 @@ local function hookFrame(f)
     ns.Dock()
   end)
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- The profession window: its selected recipe, and our two buttons on it
+-- ---------------------------------------------------------------------------------------------
+-- The item the profession window's selected recipe makes, or nil.
+function ns.SelectedRecipeOutput()
+  local page = ProfessionsFrame and ProfessionsFrame:IsShown() and ProfessionsFrame.CraftingPage
+  local form = page and page.SchematicForm
+  local info = form and form.GetRecipeInfo and form:GetRecipeInfo()
+  if not info then return end
+  local recipe = ns.db.recipes[info.recipeID]
+  local output = recipe and recipe.output
+  if not output and C_TradeSkillUI.GetRecipeSchematic then
+    local s = C_TradeSkillUI.GetRecipeSchematic(info.recipeID, false)
+    output = s and ns.plain(s.outputItemID)
+  end
+  return output
+end
+
+-- The quantity in the profession window's Create box (1 when it's empty or 0).
+function ns.CreateBoxQty()
+  local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
+  local box = page and page.CreateMultipleInputBox
+  local n = box and box.GetValue and tonumber(box:GetValue())
+  return (n and n >= 1) and math.floor(n) or 1
+end
+
+-- Add the selected recipe's item as a plan; returns the plan.
+function ns.AddSelectedRecipe(qty)
+  local output = ns.SelectedRecipeOutput()
+  if not output then ns.Print("open a profession window and select a recipe that makes an item.") return end
+  local plan = ns.AddPlan(output, qty or 1)
+  if plan then
+    selectedPlan = plan.id
+    ns.Print(("planned %d x %s."):format(qty or 1, ns.ItemName(output)))
+  end
+  return plan
+end
+
+-- A planner toggle in the profession window's top-right corner, and "Add to Subassembly" at
+-- the bottom-left of the recipe details.
+local function addProfessionsButtons(f)
+  if not f or _G.SubassemblyProfessionsButton then return end
+  local b = CreateFrame("Button", "SubassemblyProfessionsButton", f, "UIPanelButtonTemplate")
+  b:SetSize(96, 20)
+  b:SetText("Subassembly")
+  b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -64, -26)
+  b:SetFrameStrata("HIGH")
+  b:SetScript("OnClick", function() ns.ToggleWindow() end)
+  W.Tip(b, "Subassembly", "Open or close the crafting planner.")
+
+  local page = f.CraftingPage
+  if not page then return end
+  local add = CreateFrame("Button", "SubassemblyAddRecipeButton", page, "UIPanelButtonTemplate")
+  add:SetSize(130, 22)
+  add:SetText("Add to Subassembly")
+  -- bottom-left of the recipe details, level with Track Recipe (left of Create All it covers the list)
+  add:SetPoint("BOTTOMLEFT", page.SchematicForm or page, "BOTTOMLEFT", 10, 10)
+  add:SetFrameStrata("HIGH")
+  add:SetScript("OnClick", function()
+    if ns.AddSelectedRecipe(ns.CreateBoxQty()) and not InCombatLockdown() then ns.ShowWindow() end
+  end)
+  W.Tip(add, "Add to Subassembly", "Plan this recipe's item (the quantity in the box next to Create), "
+    .. "with every part it needs, and queue the crafts.")
+  add:SetScript("OnUpdate", function(self) self:SetEnabled(ns.SelectedRecipeOutput() ~= nil) end)
+end
+
+-- /sub ui: where the profession window and our buttons are (for placement problems).
+function ns.UIDiagnostics()
+  local function describe(name, f)
+    if not f then return name .. ": missing" end
+    local l, t = f.GetLeft and f:GetLeft(), f.GetTop and f:GetTop()
+    return ("%s: shown=%s visible=%s at %s,%s"):format(name, tostring(f:IsShown()), tostring(f:IsVisible()),
+      l and math.floor(l) or "?", t and math.floor(t) or "?")
+  end
+  local pf = ProfessionsFrame
+  local page = pf and pf.CraftingPage
+  return {
+    describe("ProfessionsFrame", pf),
+    describe("TradeSkillFrame", TradeSkillFrame),
+    describe("CraftingPage", page),
+    describe("CreateAllButton", page and page.CreateAllButton),
+    describe("CreateMultipleInputBox", page and page.CreateMultipleInputBox),
+    describe("our toggle", _G.SubassemblyProfessionsButton),
+    describe("our add button", _G.SubassemblyAddRecipeButton),
+  }
+end
+
+-- Opening the bank with planned materials in it opens the window (its Next card offers
+-- Grab from bank); closing the bank closes it again if that's what opened it.
+-- Inventory.lua's BANKFRAME_OPENED handler runs first (load order), so the bank is read.
+ns.On("BANKFRAME_OPENED", function()
+  if InCombatLockdown() or not ns.settings.autoOpen or not ns.char or #ns.char.plans == 0 then return end
+  if frame and frame:IsShown() then return end
+  local m = ns.Recalc()
+  if m and next(m.alloc.grab) then
+    -- next frame, so the bank window is up to dock against
+    C_Timer.After(0, function()
+      if InCombatLockdown() or not ns.BankIsOpen() then return end
+      ns.ShowWindow()
+      autoOpened = true
+      ns.Dock()
+    end)
+  end
+end)
+ns.On("BANKFRAME_CLOSED", function()
+  C_Timer.After(0, function()
+    if InCombatLockdown() then return end
+    if autoOpened and frame and frame:IsShown() and not dockTarget() then frame:Hide() end
+    ns.Dock()
+  end)
+end)
+
 ns.On("ADDON_LOADED", function(name)
-  if name == "Blizzard_Professions" then hookFrame(ProfessionsFrame) end
+  if name == "Blizzard_Professions" then hookFrame(ProfessionsFrame); addProfessionsButtons(ProfessionsFrame) end
   if name == "Blizzard_AuctionHouseUI" then hookFrame(AuctionHouseFrame) end
 end)
 ns.On("SUB_LOGIN", function()
   hookFrame(ProfessionsFrame)
+  addProfessionsButtons(ProfessionsFrame)
   hookFrame(AuctionHouseFrame)
 end)
 
 -- ---------------------------------------------------------------------------------------------
--- Plan tab: plans on the left, the selected plan's tree on the right
+-- Tree view: the selected plan's component tree, one compact row per part
 -- ---------------------------------------------------------------------------------------------
-local selectedPlan
-local collapsed = {} -- [planID .. ":" .. path] = true
-
-local function selectedEntry()
-  local m = ns.model
-  if not m then return end
-  for _, e in ipairs(m.plans) do
-    if e.plan.id == selectedPlan then return e end
-  end
-  local first = m.plans[1]
-  if first then selectedPlan = first.plan.id end
-  return first
-end
-
--- Item link, ID, or the name of something you can make.
-local function resolveItem(text)
-  text = strtrim(text or "")
-  local id = tonumber(text:match("item:(%d+)")) or tonumber(text:match("^(%d+)$"))
-  if id then return id end
-  if text == "" then return end
-  local lower = text:lower()
-  local best
-  for _, r in pairs(ns.KnownRecipes()) do
-    local name = ns.ItemName(r.output)
-    local n = (name or ""):lower()
-    if n == lower then return r.output end
-    if not best and (n:find(lower, 1, true) or (r.name or ""):lower():find(lower, 1, true)) then best = r.output end
-  end
-  return best
-end
-
 -- Visible tree rows in display order, respecting collapsed nodes.
 local function flatten(entry)
   local rows = {}
@@ -257,12 +693,6 @@ local function flatten(entry)
   end
   if entry.root then visit(entry.root, "r") end
   return rows
-end
-
-local function sourceTag(node)
-  if node.buySource == "quote" then return " |cff66ccffq|r" end
-  if node.buySource == "vendor" then return " |cffccaa66v|r" end
-  return ""
 end
 
 local function nodeTooltip(row)
@@ -291,220 +721,85 @@ local function nodeTooltip(row)
     lines[#lines + 1] = { "Sells for (after 5% cut)", ns.Money(n.revenue) }
     lines[#lines + 1] = { "Profit", n.profit and ns.SignedMoney(n.profit) or "?" }
   elseif n.canMake and n.canBuy then
-    lines[#lines + 1] = "Click Make/Buy to switch this step."
+    lines[#lines + 1] = "Click Make/Buy to switch this part."
   end
   return lines
 end
 
-function ns.BuildPlanPage(page)
-  -- left: add + plans
-  local addBox = W.EditBox(page, 150)
-  addBox:SetPoint("TOPLEFT", 8, -4)
-  addBox.Instructions = W.Text(addBox, "GameFontDisableSmall")
-  addBox.Instructions:SetPoint("LEFT", 2, 0)
-  addBox.Instructions:SetText("item link, ID or name")
-  addBox:SetScript("OnTextChanged", function(self) self.Instructions:SetShown(self:GetText() == "") end)
-  local qtyBox = W.EditBox(page, 34, true)
-  qtyBox:SetPoint("LEFT", addBox, "RIGHT", 8, 0)
-  qtyBox:SetText("1")
-  local function add()
-    local id = resolveItem(addBox:GetText())
-    if not id then ns.Print("no known recipe makes that. Open the profession window once so I can read your recipes.") return end
-    local plan = ns.AddPlan(id, tonumber(qtyBox:GetText()) or 1)
-    if plan then selectedPlan = plan.id end
-    addBox:SetText("")
-    addBox:ClearFocus()
-  end
-  addBox:SetScript("OnEnterPressed", add)
-  qtyBox:SetScript("OnEnterPressed", add)
-  local addBtn = W.Button(page, "Add", 40, 22)
-  addBtn:SetPoint("LEFT", qtyBox, "RIGHT", 2, 0)
-  addBtn:SetScript("OnClick", add)
-  -- shift-click an item while the box has focus
-  local function onLink(link)
-    if addBox:HasFocus() and type(link) == "string" then addBox:SetText(link) end
-  end
-  if type(ChatEdit_InsertLink) == "function" then hooksecurefunc("ChatEdit_InsertLink", onLink) end
-  if type(ChatFrameUtil) == "table" and type(ChatFrameUtil.InsertLink) == "function" then
-    hooksecurefunc(ChatFrameUtil, "InsertLink", onLink)
-  end
-
-  local fromWindow = W.Button(page, "+ Selected recipe", 236, 22)
-  fromWindow:SetPoint("TOPLEFT", 4, -28)
-  fromWindow:SetScript("OnClick", function()
-    local form = ProfessionsFrame and ProfessionsFrame:IsShown() and ProfessionsFrame.CraftingPage
-      and ProfessionsFrame.CraftingPage.SchematicForm
-    local info = form and form.GetRecipeInfo and form:GetRecipeInfo()
-    local recipe = info and ns.db.recipes[info.recipeID]
-    local output = recipe and recipe.output
-    if not output and info then
-      local s = C_TradeSkillUI.GetRecipeSchematic(info.recipeID, false)
-      output = s and ns.plain(s.outputItemID)
-    end
-    if not output then ns.Print("open a profession window and select a recipe that makes an item.") return end
-    local plan = ns.AddPlan(output, tonumber(qtyBox:GetText()) or 1)
-    if plan then selectedPlan = plan.id end
-  end)
-  fromWindow:SetScript("OnUpdate", function(self)
-    self:SetEnabled(ProfessionsFrame and ProfessionsFrame:IsShown() or false)
-  end)
-
-  local planList = W.List(page, 24, 15, 250, function(row)
-    row.icon, row.name = W.ItemCell(row, 4, 150)
-    row.count = W.Text(row, "GameFontHighlightSmall", "RIGHT")
-    row.count:SetPoint("RIGHT", -24, 0)
-    row.count:SetWidth(60)
-    row.remove = CreateFrame("Button", nil, row, "UIPanelCloseButton")
-    row.remove:SetSize(20, 20)
-    row.remove:SetPoint("RIGHT", 0, 0)
-    row.sel = row:CreateTexture(nil, "BACKGROUND")
-    row.sel:SetAllPoints()
-    row.sel:SetColorTexture(0.2, 0.5, 1, 0.18)
-  end, function(row, entry)
-    local plan = entry.plan
-    row.icon:SetTexture(ns.ItemIcon(plan.itemID))
-    row.name:SetText(ns.ItemName(plan.itemID))
-    local profit = entry.root and entry.root.profit
-    local done = (plan.made or 0) >= plan.qty
-    row.count:SetText(done and "|cff40ff40done|r" or (((plan.made or 0) > 0 and (plan.made .. "/") or "x") .. plan.qty))
-    row.name:SetTextColor(1, 1, 1)
-    if profit and profit < 0 then row.name:SetTextColor(1, 0.45, 0.45) end
-    row.sel:SetShown(plan.id == selectedPlan)
-    row:SetScript("OnClick", function() selectedPlan = plan.id; page:Refresh() end)
-    row.remove:SetScript("OnClick", function() ns.RemovePlan(plan.id) end)
-  end)
-  planList:SetPoint("TOPLEFT", 0, -56)
-
-  local clear = W.Button(page, "Clear finished", 120, 20)
-  clear:SetPoint("BOTTOMLEFT", 4, 2)
-  clear:SetScript("OnClick", ns.ClearFinishedPlans)
-
-  -- right: tree
-  local right = CreateFrame("Frame", nil, page)
-  right:SetPoint("TOPLEFT", 262, 0)
-  right:SetPoint("BOTTOMRIGHT", 0, 0)
-  local head = W.Text(right, "GameFontNormalLarge")
-  head:SetPoint("TOPLEFT", 4, -4)
-  head:SetWidth(330)
-  local qtyLabel = W.Text(right, "GameFontHighlight")
-  qtyLabel:SetPoint("TOPLEFT", 350, -6)
-  qtyLabel:SetText("Make")
-  local planQty = W.EditBox(right, 40, true)
-  planQty:SetPoint("LEFT", qtyLabel, "RIGHT", 8, 0)
-  planQty:SetScript("OnEnterPressed", function(self)
-    local e = selectedEntry()
-    if e then ns.SetPlanQty(e.plan.id, tonumber(self:GetText()) or e.plan.qty) end
-    self:ClearFocus()
-  end)
-  local reset = W.Button(right, "Reset choices", 104, 20)
-  reset:SetPoint("TOPRIGHT", -4, -3)
-  reset:SetScript("OnClick", function()
-    local e = selectedEntry()
-    if e then wipe(e.plan.overrides); ns.Fire("SUB_PLAN_CHANGED") end
-  end)
-
-  local COLS = { { "Item", 200 }, { "Need", 44, "RIGHT" }, { "", 8 }, { "Step", 56, "CENTER" },
-    { "Buy", 72, "RIGHT" }, { "Make", 72, "RIGHT" }, { "Saving", 72, "RIGHT" } }
-  W.Header(right, COLS, 4, -30)
-
-  local tree = W.List(right, 18, 18, 558, function(row)
+function ns.BuildTreePage(page, width)
+  page.hint = "Click Make/Buy to switch a part."
+  local tree = W.List(page, 20, 17, width, function(row)
     row.toggle = CreateFrame("Button", nil, row)
-    row.toggle:SetSize(14, 14)
-    row.toggleText = W.Text(row.toggle, "GameFontNormal", "CENTER")
+    row.toggle:SetSize(12, 14)
+    row.toggleText = W.Text(row.toggle, "GameFontNormalSmall", "CENTER")
     row.toggleText:SetAllPoints()
     row.icon = row:CreateTexture(nil, "ARTWORK")
-    row.icon:SetSize(16, 16)
+    row.icon:SetSize(14, 14)
+    row.saving = W.Text(row, nil, "RIGHT"); row.saving:SetPoint("RIGHT", 0, 0); row.saving:SetWidth(68)
+    row.choice = W.FlatButton(row, "", 44, 16, "chipOff")
+    row.choice:SetPoint("RIGHT", row.saving, "LEFT", -4, 0)
+    row.need = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.need:SetPoint("RIGHT", row.choice, "LEFT", -4, 0); row.need:SetWidth(30)
     row.name = W.Text(row)
-    row.need = W.Text(row, nil, "RIGHT"); row.need:SetPoint("LEFT", 200, 0); row.need:SetWidth(44)
-    row.choice = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-    row.choice:SetSize(54, 16); row.choice:SetPoint("LEFT", 253, 0)
-    row.buy = W.Text(row, nil, "RIGHT"); row.buy:SetPoint("LEFT", 308, 0); row.buy:SetWidth(72)
-    row.make = W.Text(row, nil, "RIGHT"); row.make:SetPoint("LEFT", 380, 0); row.make:SetWidth(72)
-    row.saving = W.Text(row, nil, "RIGHT"); row.saving:SetPoint("LEFT", 452, 0); row.saving:SetWidth(72)
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+    row.name:SetPoint("RIGHT", row.need, "LEFT", -4, 0)
     row:SetScript("OnLeave", GameTooltip_Hide)
   end, function(row, item)
     local n = item.node
-    local indent = n.depth * 14
-    row.toggle:SetPoint("LEFT", indent, 0)
+    local indent = n.depth * 12
+    row.toggle:ClearAllPoints(); row.toggle:SetPoint("LEFT", indent, 0)
     local expandable = (n.choice == "make" or n.isRoot) and #n.children > 0
-    row.toggleText:SetText(expandable and (collapsed[item.key] and "+" or "-") or "")
+    row.toggleText:SetText(expandable and (collapsed[item.key] and "+" or "–") or "")
     row.toggle:SetScript("OnClick", function()
       if expandable then collapsed[item.key] = not collapsed[item.key] or nil; page:Refresh() end
     end)
-    row.icon:SetPoint("LEFT", indent + 16, 0)
+    row.icon:ClearAllPoints(); row.icon:SetPoint("LEFT", indent + 14, 0)
     row.icon:SetTexture(ns.ItemIcon(n.itemID))
-    row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-    row.name:SetWidth(math.max(40, 200 - indent - 36))
     row.name:SetText(ns.ItemName(n.itemID))
-    if n.choice == "buy" and not n.isRoot then row.name:SetTextColor(0.75, 0.75, 0.75) else row.name:SetTextColor(1, 1, 1) end
-    row.need:SetText(n.qty)
+    if n.choice == "buy" and not n.isRoot then row.name:SetTextColor(0.78, 0.76, 0.7) else row.name:SetTextColor(1, 1, 1) end
+    row.need:SetText("×" .. n.qty)
 
-    if n.isRoot then
-      row.choice:SetText("Make")
-      row.choice:Disable()
-    else
-      row.choice:SetText(n.choice == "make" and "|cff80ff80Make|r" or "|cffffd060Buy|r")
-      row.choice:SetEnabled(n.canMake and n.canBuy or (n.choice == "buy" and n.canMake) or false)
-      if n.overridden then row.choice:SetText(row.choice:GetText() .. "*") end
-    end
+    local flippable = not n.isRoot and n.canMake and n.canBuy
+    local label = (n.isRoot or n.choice == "make") and "Make" or "Buy"
+    if n.overridden then label = label .. "*" end
+    W.StyleButton(row.choice, (n.isRoot or n.choice == "make") and "chipOn" or "chipOff")
+    row.choice:SetText(label)
+    row.choice:SetEnabled(flippable and true or false)
     row.choice:SetScript("OnClick", function()
       local entry = selectedEntry()
-      if not entry or n.isRoot then return end
+      if not entry or not flippable then return end
       local new = n.choice == "make" and "buy" or "make"
       ns.SetOverride(entry.plan.id, n.itemID, new ~= n.auto and new or nil)
     end)
+    W.Tip(row.choice, label == "Make" and "Making this" or "Buying this",
+      flippable and "Click to switch. * means you chose it." or (n.isRoot and "What you're making." or "Can only be bought."))
 
-    row.buy:SetText(n.canBuy and (ns.Money(n.buyTotal) .. sourceTag(n)) or "|cff666666-|r")
-    row.make:SetText(n.canMake and ns.Money(n.makeTotal) or "|cff666666-|r")
     if n.isRoot then
       row.saving:SetText(n.profit and ns.SignedMoney(n.profit) or "")
     else
-      row.saving:SetText(n.saving and ns.SignedMoney(n.saving) or "")
+      row.saving:SetText(n.saving and n.choice == "make" and ns.SignedMoney(n.saving) or "")
     end
     row:SetScript("OnEnter", function(self) W.ItemTooltip(self, n.itemID, nodeTooltip(item)) end)
   end)
-  tree:SetPoint("TOPLEFT", 0, -48)
+  tree:SetPoint("TOPLEFT", 0, 0)
 
-  local summary = W.Text(right, "GameFontHighlight")
-  summary:SetPoint("BOTTOMLEFT", 4, 22)
-  summary:SetWidth(550)
-  local note = W.Text(right, "GameFontDisableSmall")
-  note:SetPoint("BOTTOMLEFT", 4, 4)
-  note:SetWidth(550)
+  local empty = W.Text(page, "GameFontDisable", "CENTER")
+  empty:SetPoint("TOP", 0, -40)
+  empty:SetWidth(width - 20)
+  empty:SetWordWrap(true)
 
   function page:Refresh()
-    local m = ns.model
-    planList:SetData(m and m.plans or {})
     local e = selectedEntry()
     if not e then
-      head:SetText("No plans yet")
       tree:SetData({})
-      summary:SetText("Type an item name above, shift-click an item link, or use '+ Selected recipe' in a profession window.")
-      note:SetText("Subassembly only plans recipes your characters know: open each profession window once.")
-      planQty:SetText("")
+      empty:SetText("Subassembly plans recipes your characters know. Open each profession window once so it can read them.")
       return
     end
-    head:SetText(ns.ItemName(e.plan.itemID))
-    if not planQty:HasFocus() then planQty:SetText(e.plan.qty) end
+    if not e.root then
+      tree:SetData({})
+      empty:SetText("All " .. e.plan.qty .. " made.")
+      return
+    end
+    empty:SetText("")
     tree:SetData(flatten(e))
-    local r = e.root
-    if not r then
-      summary:SetText("|cff40ff40All " .. e.plan.qty .. " made.|r")
-      note:SetText("")
-      return
-    end
-    local per = r.cost and r.qty > 0 and (" (" .. ns.Money(r.cost / r.qty) .. " each)") or ""
-    summary:SetText(("Cost %s%s    Sells for %s    Profit %s%s"):format(ns.Money(r.cost), per, ns.Money(r.revenue),
-      r.profit and ns.SignedMoney(r.profit) or "|cff888888?|r",
-      r.margin and (" (" .. math.floor(r.margin * 100 + 0.5) .. "%)") or ""))
-    local src = ns.ActivePriceSource()
-    local age = ns.ScanAge(e.plan.itemID)
-    local bits = { "Prices: " .. (src or "|cffff5050no price addon|r") }
-    if age then bits[#bits + 1] = "scan " .. (age == 0 and "today" or (age .. "d old")) end
-    local nq = ns.Count(ns.quotes)
-    if nq > 0 then bits[#bits + 1] = nq .. " live quotes (q)" end
-    bits[#bits + 1] = "v = vendor, * = your choice"
-    if not r.cost then bits[#bits + 1] = "|cffff8040some items have no price|r" end
-    note:SetText(table.concat(bits, "  ·  "))
   end
 end

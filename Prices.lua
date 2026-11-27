@@ -149,16 +149,6 @@ end
 
 local function AH() return C_AuctionHouse end
 
-local function isCommodity(itemID)
-  local api = AH()
-  if api.GetItemCommodityStatus then
-    local status = api.GetItemCommodityStatus(itemID)
-    local COMMODITY = Enum.ItemCommodityStatus and Enum.ItemCommodityStatus.Commodity or 2
-    return status == COMMODITY
-  end
-  return true
-end
-
 local queue, busy, current = {}, false, nil
 
 -- listings = nil means the lookup timed out: keep whatever quote we had.
@@ -193,7 +183,6 @@ function ns.ProcessQuoteQueue()
   current = table.remove(queue, 1)
   busy = true
   local key = api.MakeItemKey(current.itemID)
-  current.commodity = isCommodity(current.itemID)
   current.key = key
   local sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
   api.SendSearchQuery(key, sorts, true)

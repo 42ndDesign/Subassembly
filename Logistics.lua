@@ -32,12 +32,17 @@ function ns.ExportShoppingList()
     return
   end
   if not ns.model then ns.Recalc() end
-  local strings, skipped = {}, 0
+  local strings, terms, names, skipped = {}, {}, {}, 0
   for _, row in ipairs(ns.model.ahRows) do
     local name = ns.ItemName(row.itemID)
+    local term = { searchString = name, isExact = true, quantity = row.qty }
     if searchable(name) then
-      local ok, s = pcall(api.ConvertToSearchString, CALLER, { searchString = name, isExact = true, quantity = row.qty })
-      if ok and s then strings[#strings + 1] = s else skipped = skipped + 1 end
+      local ok, s = pcall(api.ConvertToSearchString, CALLER, term)
+      if ok and s then
+        strings[#strings + 1], terms[#terms + 1], names[#names + 1] = s, term, name
+      else
+        skipped = skipped + 1
+      end
     else
       skipped = skipped + 1
     end
@@ -48,8 +53,17 @@ function ns.ExportShoppingList()
   end
   local ok, err = pcall(api.CreateShoppingList, CALLER, LIST_NAME, strings)
   if not ok then ns.Print("Auctionator refused the list: " .. tostring(err)) return end
-  ns.Print(("shopping list \"%s\" sent to Auctionator (%d items)%s."):format(LIST_NAME, #strings,
-    skipped > 0 and (", " .. skipped .. " skipped while their names load") or ""))
+  -- With the AH open, Auctionator's own search API switches to its Shopping tab and searches the
+  -- list (as SkillUpForever's Search does). MultiSearchAdvanced keeps quantities; older versions
+  -- only have MultiSearchExact.
+  local searched = false
+  if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+    if api.MultiSearchAdvanced then searched = pcall(api.MultiSearchAdvanced, CALLER, terms)
+    elseif api.MultiSearchExact then searched = pcall(api.MultiSearchExact, CALLER, names) end
+  end
+  ns.Print(("shopping list \"%s\" sent to Auctionator (%d items)%s%s"):format(LIST_NAME, #strings,
+    skipped > 0 and (", " .. skipped .. " skipped while their names load") or "",
+    searched and ", searching it now." or ". Open the Auction House and find it in Auctionator's Shopping tab."))
 end
 
 function ns.QuoteShoppingList()

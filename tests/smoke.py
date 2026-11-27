@@ -172,6 +172,13 @@ C_TradeSkillUI = {
 }
 ProfessionsFrame = newFrame("Frame", "ProfessionsFrame")
 ProfessionsFrame._shown = false
+ProfessionsFrame.CraftingPage = newFrame("Frame", nil, ProfessionsFrame)
+ProfessionsFrame.CraftingPage.SchematicForm = newFrame("Frame", nil, ProfessionsFrame.CraftingPage)
+ProfessionsFrame.CraftingPage.CreateAllButton = newFrame("Button", nil, ProfessionsFrame.CraftingPage)
+ProfessionsFrame.CraftingPage.CreateMultipleInputBox = newFrame("Frame", nil, ProfessionsFrame.CraftingPage)
+SELECTED_RECIPE, CREATE_QTY = nil, 1
+function ProfessionsFrame.CraftingPage.SchematicForm:GetRecipeInfo() return SELECTED_RECIPE and { recipeID = SELECTED_RECIPE } end
+function ProfessionsFrame.CraftingPage.CreateMultipleInputBox:GetValue() return CREATE_QTY end
 UnitCastingInfo = function() return nil end
 
 -- ---------- Auctionator ----------
@@ -183,6 +190,7 @@ Auctionator = { API = { v1 = {
   GetAuctionAgeByItemID = function() return 0 end,
   ConvertToSearchString = function(_, t) return '"' .. t.searchString .. '";;;;;;;;;;;;;' .. tostring(t.quantity) end,
   CreateShoppingList = function(_, name, strings) lists[name] = strings end,
+  MultiSearchAdvanced = function(_, terms) searched = terms end,
   RegisterForDBUpdate = function() end,
 } } }
 """
@@ -232,10 +240,36 @@ check("first step is mining", L("NS.model.steps[1].prof") == "Mining")
 print("Window")
 L("function() NS.ShowWindow(); FlushTimers() end")()
 check("window exists", L("SubassemblyFrame ~= nil"))
-for tab in ("Plan", "Shopping", "Queue", "Opportunities"):
+for tab in ("Tree", "Shopping", "Queue", "Opportunities"):
     L(f"function() NS.SelectTab('{tab}') end")()
 check("tabs render without errors", True)
-check("footer summary set", "Profit" in str(L("SubassemblyFrame.summary:GetText()")), L("SubassemblyFrame.summary:GetText()"))
+check("profit tile set", "+" in str(L("SubassemblyFrame.profitText:GetText()")), L("SubassemblyFrame.profitText:GetText()"))
+check("card: get materials when nothing is ready", L("NS.NextCard().headline") == "Get the materials", L("NS.NextCard().headline"))
+check("next card has a headline", L("SubassemblyFrame.card.headline:GetText()") not in (None, ""), L("SubassemblyFrame.card.headline:GetText()"))
+
+print("Profession window button")
+check("button on the profession window", L("SubassemblyProfessionsButton ~= nil and SubassemblyProfessionsButton._parent == ProfessionsFrame"))
+L("function() SubassemblyProfessionsButton:Click() end")()
+check("button closes the window", not L("SubassemblyFrame:IsShown()"))
+L("function() SubassemblyProfessionsButton:Click() end")()
+check("button opens the window", L("SubassemblyFrame:IsShown()"))
+
+print("Add to Subassembly from the recipe page")
+check("add button on the recipe page", L("SubassemblyAddRecipeButton ~= nil and SubassemblyAddRecipeButton._parent == ProfessionsFrame.CraftingPage"))
+before = L("#NS.char.plans")
+L("function() SELECTED_RECIPE, CREATE_QTY = 2659, 4; SubassemblyAddRecipeButton:Click(); FlushTimers() end")()
+check("recipe page adds a plan", L("#NS.char.plans") == before + 1, L("#NS.char.plans"))
+check("plan uses the Create box quantity", L("NS.char.plans[#NS.char.plans].qty") == 4, L("NS.char.plans[#NS.char.plans].qty"))
+L("function() NS.RemovePlan(NS.char.plans[#NS.char.plans].id); SELECTED_RECIPE = nil; FlushTimers() end")()
+check("plan removed again", L("#NS.char.plans") == before)
+
+print("Bank opens the window")
+L("function() ProfessionsFrame:Hide(); SubassemblyFrame:Hide(); FireEvent('BANKFRAME_OPENED'); FlushTimers() end")()
+check("opening the bank opens the window", L("SubassemblyFrame:IsShown()"))
+check("card offers the bank grab", L("NS.NextCard().action and NS.NextCard().action.text") == "Grab from bank", L("NS.NextCard().headline"))
+L("function() FireEvent('BANKFRAME_CLOSED'); FlushTimers() end")()
+check("closing the bank closes it again", not L("SubassemblyFrame:IsShown()"))
+L("function() ProfessionsFrame:Show(); NS.ShowWindow(); FlushTimers() end")()
 
 print("Override bronze -> buy")
 L("function() NS.SetOverride(NS.char.plans[1].id, 2841, 'buy'); FlushTimers() end")()
@@ -246,6 +280,13 @@ L("function() NS.SetOverride(NS.char.plans[1].id, 2841, nil); FlushTimers() end"
 print("Shopping list to Auctionator")
 L("function() NS.ExportShoppingList() end")()
 check("list created", L("lists.Subassembly ~= nil and #lists.Subassembly > 0"), L("printed[#printed]"))
+check("no search with the AH closed", L("searched == nil"))
+L("function() AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame'); NS.ExportShoppingList() end")()
+check("AH open: Auctionator searches the list", L("searched ~= nil and #searched == #lists.Subassembly"), L("printed[#printed]"))
+check("search keeps quantities", L("searched[1].quantity ~= nil and searched[1].isExact == true"))
+check("AH open: Next card is the AH errand", str(L("NS.NextCard().headline")).startswith("Buy "), L("NS.NextCard().headline"))
+check("AH open: card button searches Auctionator", L("NS.NextCard().action.text") == "Search in Auctionator")
+L("function() AuctionHouseFrame:Hide(); AuctionHouseFrame = nil end")()
 
 print("Craft Next")
 # Mining is the open window. Bags have no ore: nothing ready -> wait.
@@ -257,6 +298,8 @@ L("""function()
 end""")()
 action = L("NS.NextAction()")
 check("crafts a smelt", action.kind == "craft" and L("NS.NextAction().step.prof") == "Mining", (action.kind,))
+check("card: craft headline", str(L("NS.NextCard().headline")).startswith("Craft "), L("NS.NextCard().headline"))
+check("card: Craft Next is the card's button", L("NS.NextCard().craft") == True)
 L("function() SubassemblyCraftButton:Click('LeftButton', true) end")()
 check("CraftRecipe called", L("#crafted") == 1, L("#crafted"))
 
@@ -267,6 +310,7 @@ L("""function()
 end""")()
 action = L("NS.NextAction()")
 check("needs Engineering opened", action.kind == "open", (action.kind, L("NS.NextAction().reason")))
+check("card: open headline", L("NS.NextCard().headline") == "Open Engineering", L("NS.NextCard().headline"))
 L("function() SubassemblyCraftButton:Click('LeftButton', true) end")()
 log = L("table.concat(secureLog or {}, ',')")
 check("secure button cast the profession spell", "type=spell" in log and "spell=Engineering" in log, log)
@@ -279,7 +323,7 @@ L("function() FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 7506, quan
 check("made = 1", L("NS.char.plans[1].made") == 1)
 
 print("Slash commands")
-for cmd in ("", "status", "test", "list", "help", "add 2840 3", "options"):
+for cmd in ("", "status", "list", "help", "add 2840 3", "options"):
     L(f"function() SlashCmdList.SUBASSEMBLY('{cmd}'); FlushTimers() end")()
 check("slash commands run", True)
 check("copper bar plan added", L("#NS.char.plans") == 2)
@@ -313,7 +357,7 @@ check("bought whole bundles covering 12 (15 items)", n == 15, (n, list(L("bought
 
 print("Leaked globals")
 allowed = {"MerchantFrame", "SubassemblyDB", "SubassemblyCharDB", "SubassemblyFrame", "SubassemblyCraftButton",
-           "SubassemblyWindowCraftButton", "SLASH_SUBASSEMBLY1", "SLASH_SUBASSEMBLY2",
+           "SubassemblyWindowCraftButton", "SubassemblyProfessionsButton", "SubassemblyAddRecipeButton", "SLASH_SUBASSEMBLY1", "SLASH_SUBASSEMBLY2",
            "Subassembly_OnAddonCompartmentClick", "Subassembly_Toggle", "BINDING_HEADER_SUBASSEMBLY",
            "BINDING_NAME_CLICK SubassemblyCraftButton:LeftButton", "BINDING_NAME_SUBASSEMBLY_TOGGLE"}
 names = L("function() local t = {} for k in pairs(_G) do if type(k) == 'string' and (k:find('^Sub') or k:find('SUBASSEMBLY') or k:find('Subassembly')) then t[#t+1] = k end end return t end")()

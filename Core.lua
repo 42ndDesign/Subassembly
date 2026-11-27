@@ -14,13 +14,10 @@ local DEFAULTS = {
     useBank = true,          -- plan with items in your bank (and offer to grab them)
     useAltRecipes = false,   -- let alts craft steps they know
     useAltInventory = false, -- count items on alts (and list what to mail)
-    autoContinue = true,     -- start the next batch when one finishes (switches off if blocked)
     vendorAutoBuy = false,   -- buy planned vendor reagents when a vendor opens
     autoQuote = true,        -- live-quote the shopping list when the AH opens
     dock = true,             -- dock the window beside the profession window / AH
     autoOpen = true,         -- open with the profession window / AH when you have plans
-    openMode = "spell",      -- how Craft Next opens a profession: "spell" (secure cast) or "api"
-    craftMode = "direct",    -- "direct": Craft Next crafts; "assist": it finds the recipe, you press Create All
     useSkillUp = true,       -- fill missing recipes from SkillUpForever when installed
     quoteMaxAge = 600,       -- seconds a live quote is trusted
   },
@@ -159,7 +156,7 @@ local HELP = {
   "/sub grab - move planned materials from the bank to your bags (bank open)",
   "/sub options - settings",
   "/sub status - what Subassembly can see (price source, recipes, crafting mode)",
-  "/sub test - check which crafting paths this client allows",
+  "/sub ui - where the profession window and Subassembly's buttons are",
 }
 
 SLASH_SUBASSEMBLY1 = "/subassembly"
@@ -188,8 +185,8 @@ SlashCmdList.SUBASSEMBLY = function(msg)
     ns.OpenOptions()
   elseif cmd == "status" then
     for _, line in ipairs(ns.StatusLines()) do ns.Print(line) end
-  elseif cmd == "test" then
-    ns.RunDiagnostics()
+  elseif cmd == "ui" then
+    for _, line in ipairs(ns.UIDiagnostics()) do ns.Print(line) end
   else
     for _, line in ipairs(HELP) do ns.Print(line) end
   end

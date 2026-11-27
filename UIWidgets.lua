@@ -3,6 +3,7 @@
 local _, ns = ...
 
 local W = {}
+local unpack = unpack or table.unpack
 ns.W = W
 
 function W.Text(parent, font, justify)
@@ -17,6 +18,89 @@ function W.Button(parent, text, width, height)
   b:SetSize(width or 100, height or 22)
   b:SetText(text)
   return b
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Flat look (dark panels, thin gold trim, one bright button), built from a 1-px white texture.
+-- ---------------------------------------------------------------------------------------------
+W.BACKDROP_TEMPLATE = BackdropTemplateMixin and "BackdropTemplate" or nil
+local FLAT = { bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 }
+
+W.COLOR = {
+  panel = { 0.07, 0.06, 0.045, 0.92 },
+  card = { 0.13, 0.11, 0.07, 1 },
+  trim = { 0.43, 0.35, 0.17, 1 },
+  dimTrim = { 0.23, 0.19, 0.13, 1 },
+  bright = { 0.79, 0.64, 0.15, 1 },
+  none = { 0, 0, 0, 0 },
+}
+
+function W.SetBackdrop(f, bg, border)
+  if not f.SetBackdrop then return end
+  f:SetBackdrop(FLAT)
+  f:SetBackdropColor(unpack(bg))
+  f:SetBackdropBorderColor(unpack(border))
+end
+
+function W.Panel(parent, bg, border)
+  local f = CreateFrame("Frame", nil, parent, W.BACKDROP_TEMPLATE)
+  W.SetBackdrop(f, bg or W.COLOR.panel, border or W.COLOR.dimTrim)
+  return f
+end
+
+-- primary: the one red, gold-trimmed action. quiet: secondary. chipOn/chipOff: Make/Buy state.
+-- tabOn/tabOff: view tabs. plain: no frame (text links).
+local STYLES = {
+  primary = { bg = { 0.35, 0.10, 0.07, 1 }, border = W.COLOR.bright, font = "GameFontNormal" },
+  quiet = { bg = { 0, 0, 0, 0.25 }, border = W.COLOR.trim, font = "GameFontNormalSmall" },
+  chipOn = { bg = { 0.23, 0.19, 0.09, 1 }, border = W.COLOR.trim, font = "GameFontHighlightSmall" },
+  chipOff = { bg = W.COLOR.none, border = W.COLOR.dimTrim, font = "GameFontDisableSmall" },
+  tabOn = { bg = { 0.13, 0.11, 0.07, 1 }, border = W.COLOR.trim, font = "GameFontNormal" },
+  tabOff = { bg = W.COLOR.none, border = W.COLOR.none, font = "GameFontDisable" },
+  plain = { bg = W.COLOR.none, border = W.COLOR.none, font = "GameFontNormalSmall" },
+}
+
+function W.StyleButton(b, style)
+  local s = STYLES[style] or STYLES.quiet
+  b.style = style
+  W.SetBackdrop(b, s.bg, s.border)
+  b:SetNormalFontObject(s.font)
+  b:SetHighlightFontObject(s.font)
+  b:SetDisabledFontObject("GameFontDisableSmall")
+  if not b.hl then
+    b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+    b.hl:SetAllPoints()
+    b.hl:SetColorTexture(1, 0.85, 0.4, 0.08)
+  end
+  if not b.styledEnable then
+    b.styledEnable = true
+    b:HookScript("OnDisable", function(self)
+      if self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(W.COLOR.dimTrim)) end
+    end)
+    b:HookScript("OnEnable", function(self)
+      local st = STYLES[self.style] or STYLES.quiet
+      if self.SetBackdropBorderColor then self:SetBackdropBorderColor(unpack(st.border)) end
+    end)
+  end
+end
+
+function W.FlatButton(parent, text, width, height, style)
+  local b = CreateFrame("Button", nil, parent, W.BACKDROP_TEMPLATE)
+  b:SetSize(width or 100, height or 22)
+  W.StyleButton(b, style or "quiet")
+  b:SetText(text or "")
+  return b
+end
+
+-- Simple tooltip on any frame.
+function W.Tip(f, title, text)
+  f:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(title, 1, 1, 1)
+    if text then GameTooltip:AddLine(text, nil, nil, nil, true) end
+    GameTooltip:Show()
+  end)
+  f:SetScript("OnLeave", GameTooltip_Hide)
 end
 
 function W.Check(parent, label, tooltip)

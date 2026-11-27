@@ -1,8 +1,8 @@
 -- The craft queue driver. "Craft Next" (a secure button with a key binding) works through
 -- ns.model.steps in order: if the step's profession window isn't open, the press opens it;
 -- otherwise the press crafts the whole batch you can make right now. Forever needs a press per
--- batch; optional auto-continue starts the next batch itself and turns off the first time the
--- game blocks it. Also counts finished items toward their plans.
+-- batch, because CraftRecipe only works from a key or button press. Also counts finished items
+-- toward their plans.
 local ADDON, ns = ...
 
 local C = C_TradeSkillUI
@@ -54,25 +54,8 @@ end
 -- ---------------------------------------------------------------------------------------------
 
 local started = {} -- [recipeID] = true while a batch we started is running
-local assist
-local lastAuto = { t = 0, failures = 0 }
-
--- Assist mode (if direct crafting taints on this client): find the recipe in Blizzard's window
--- and let you press its own Create All.
-function assist(step, n)
-  local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
-  local box = page and page.RecipeList and page.RecipeList.SearchBox
-  if box and step.recipe.name then
-    box:SetText(step.recipe.name)
-    if box.GetScript and box:GetScript("OnTextChanged") then box:GetScript("OnTextChanged")(box, true) end
-  end
-  started[step.recipeID] = true
-  ns.Print(("select %s and press Create All (%d)."):format(step.recipe.name or "?", n))
-  return true
-end
 
 local function craft(step, n)
-  if ns.settings.craftMode == "assist" then return assist(step, n) end
   if not C or not C.CraftRecipe then
     ns.Print("this client has no C_TradeSkillUI.CraftRecipe.")
     return false
@@ -94,7 +77,7 @@ local function openByAPI(step)
   return false
 end
 
--- Insecure path (slash command, macro, auto-continue): crafts, or opens via the API.
+-- Insecure path (slash command, macro): crafts, or opens via the API.
 function ns.CraftNext()
   local action = ns.NextAction()
   if action.kind == "craft" then
@@ -127,7 +110,6 @@ local function preClick(self, _, down)
   local action = ns.NextAction()
   self.pending = action
   if action.kind == "open" then
-    if ns.settings.openMode == "api" then return end -- PostClick calls OpenTradeSkill
     self:SetAttribute("type", "spell")
     self:SetAttribute("spell", ns.OpenSpellFor(action.step.prof))
   end
@@ -141,7 +123,6 @@ local function postClick(self, _, down)
   if action.kind == "craft" then
     craft(action.step, action.n)
   elseif action.kind == "open" then
-    if ns.settings.openMode == "api" then openByAPI(action.step) end
     ns.openedFor = { prof = action.step.prof, t = GetTime() }
   elseif action.reason then
     ns.Print(action.reason)
@@ -167,7 +148,7 @@ ns.On("SUB_LOADED", function()
 end)
 
 -- ---------------------------------------------------------------------------------------------
--- Watching crafts: plan progress, batch end, auto-continue
+-- Watching crafts: plan progress, batch end
 -- ---------------------------------------------------------------------------------------------
 
 local function planFor(itemID)
@@ -203,37 +184,6 @@ ns.On("TRADE_SKILL_ITEM_CRAFTED_RESULT", function(data)
   credit(itemID, qty or 1)
 end)
 
-local function tryAutoContinue()
-  if not ns.settings.autoContinue or ns.settings.craftMode == "assist" or InCombatLockdown() then return end
-  ns.Recalc()
-  local action = ns.NextAction()
-  if action.kind ~= "craft" then return end
-  lastAuto.t, lastAuto.recipeID, lastAuto.pendingStart = GetTime(), action.step.recipeID, true
-  craft(action.step, action.n)
-  -- If nothing starts casting, the client ignored us: after two misses, stop trying.
-  C_Timer.After(1.5, function()
-    if lastAuto.pendingStart then
-      lastAuto.pendingStart = false
-      lastAuto.failures = lastAuto.failures + 1
-      if lastAuto.failures >= 2 then
-        ns.settings.autoContinue = false
-        ns.Print("auto-continue doesn't work on this client, so it's now off. Press Craft Next for each batch.")
-        ns.Fire("SUB_SETTINGS_CHANGED")
-      else
-        ns.Print("press Craft Next to continue.")
-      end
-    end
-  end)
-end
-
-ns.On("UNIT_SPELLCAST_START", function(unit, _, spellID)
-  if unit ~= "player" then return end
-  spellID = ns.plain(spellID)
-  if lastAuto.pendingStart and spellID == lastAuto.recipeID then
-    lastAuto.pendingStart, lastAuto.failures = false, 0
-  end
-end)
-
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
   if unit ~= "player" then return end
   spellID = ns.plain(spellID)
@@ -256,22 +206,8 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
       started[spellID] = nil
       ns.Invalidate()
       ns.Fire("SUB_BATCH_DONE", spellID)
-      if ns.settings.autoContinue then ns.continueAfterBags = GetTime() end
     end
   end
-end)
-
--- Continue only once the bags reflect the finished batch (or after 2 s if no update comes).
-ns.On("BAG_UPDATE_DELAYED", function()
-  if ns.continueAfterBags and GetTime() - ns.continueAfterBags < 3 then
-    ns.continueAfterBags = nil
-    C_Timer.After(0.2, tryAutoContinue)
-  end
-end)
-ns.On("SUB_BATCH_DONE", function()
-  C_Timer.After(2, function()
-    if ns.continueAfterBags then ns.continueAfterBags = nil; tryAutoContinue() end
-  end)
 end)
 
 local function stopBatch(unit, _, spellID)
@@ -284,22 +220,11 @@ end
 ns.On("UNIT_SPELLCAST_INTERRUPTED", stopBatch)
 ns.On("UNIT_SPELLCAST_FAILED", stopBatch)
 
--- A blocked action blamed on us turns auto-continue off.
-local function blocked(addon)
-  if addon == ADDON and ns.settings.autoContinue then
-    ns.settings.autoContinue = false
-    ns.Print("the game blocked an automatic craft, so auto-continue is now off.")
-    ns.Fire("SUB_SETTINGS_CHANGED")
-  end
-end
-ns.On("ADDON_ACTION_BLOCKED", blocked)
-ns.On("ADDON_ACTION_FORBIDDEN", blocked)
-
 -- A profession just opened by Craft Next: refresh so the next press crafts.
 ns.On("TRADE_SKILL_SHOW", function() C_Timer.After(0.5, ns.Invalidate) end)
 
 -- ---------------------------------------------------------------------------------------------
--- /sub test and /sub status
+-- /sub status
 -- ---------------------------------------------------------------------------------------------
 function ns.StatusLines()
   local lines = {}
@@ -313,26 +238,9 @@ function ns.StatusLines()
   lines[#lines + 1] = "professions seen: " .. (#profs > 0 and table.concat(profs, ", ") or "none - open each profession window once")
   lines[#lines + 1] = "SkillUpForever: " .. (ns.SkillUpAPI() and "found" or "not installed")
   lines[#lines + 1] = "alt inventory: " .. (ns.AltSourceName() or "none (BagBrother/Bagnon or Syndicator)")
-  lines[#lines + 1] = ("craft mode: %s, profession opening by %s, auto-continue %s"):format(
-    ns.settings.craftMode == "assist" and "assist (you press Create All)" or "one press per batch",
-    ns.settings.openMode == "api" and "OpenTradeSkill" or "spell", ns.settings.autoContinue and "on" or "off")
   if ns.lastScan then
     lines[#lines + 1] = ("last scan: %s, %d recipes%s"):format(ns.lastScan.prof, ns.lastScan.count,
       ns.lastScan.full and "" or " (filtered list: clear the window's search/filters for a full scan)")
   end
   return lines
-end
-
-function ns.RunDiagnostics()
-  local function yes(v) return v and "|cff40ff40yes|r" or "|cffff5050no|r" end
-  ns.Print("client checks:")
-  ns.Print("  C_TradeSkillUI.CraftRecipe: " .. yes(C and C.CraftRecipe))
-  ns.Print("  C_TradeSkillUI.OpenTradeSkill: " .. yes(C and C.OpenTradeSkill))
-  ns.Print("  GetAllRecipeIDs: " .. yes(C and C.GetAllRecipeIDs) .. "  GetFilteredRecipeIDs: " .. yes(C and C.GetFilteredRecipeIDs))
-  ns.Print("  GetRemainingRecasts: " .. yes(C and C.GetRemainingRecasts))
-  ns.Print("  result event seen this session: " .. yes(sawResult))
-  ns.Print("  AH quote API: " .. yes(C_AuctionHouse and C_AuctionHouse.SendSearchQuery))
-  for _, line in ipairs(ns.StatusLines()) do ns.Print("  " .. line) end
-  ns.Print("To test crafting: plan something cheap (e.g. 2 Copper Bars), open its profession, press Craft Next. "
-    .. "Then close the window and press it again to test opening. If opening fails, try /sub options > open professions with the API.")
 end

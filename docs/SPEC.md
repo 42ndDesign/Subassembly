@@ -33,9 +33,9 @@ shopping list and queues the crafts across professions.
 | `Prices.lua` | Price providers, vendor price cache, live AH quotes |
 | `Inventory.lua` | Live bags/bank for this character; alts via BagBrother/Syndicator |
 | `Planner.lua` | **Pure.** Cost tree, buy/make choice, allocation, shopping list, craft order, opportunities |
-| `Queue.lua` | Craft Next button/keybind, profession switching, completion tracking, auto-continue |
+| `Queue.lua` | Craft Next button/keybind, profession switching, completion tracking |
 | `Logistics.lua` | Bank grab, vendor auto-buy, Auctionator shopping list, mail list |
-| `UI*.lua` | Main window (Plan / Shopping / Queue / Opportunities tabs), docking, options |
+| `UI*.lua` | Docked panel: plan picker, Next card, Tree / Shopping / Queue / Opportunities views; options |
 
 ## Planner
 
@@ -58,8 +58,8 @@ then grouped by profession to minimise window switches.
 
 - Crafting and AH purchases need a key press or click. **Craft Next** is a secure button
   with a keybind: one press per batch. If the step's profession isn't open, the same press
-  opens it first. Optional **auto-continue** starts the next same-profession batch when one
-  finishes and switches itself off the first time the game blocks it.
+  opens it first. `C_TradeSkillUI.CraftRecipe` is protected outside a hardware event, so
+  there is no auto-continue: each batch needs its own press.
 - `GetRealmName()` returns "" since build 71037: characters are keyed by GUID.
 - `GetAllRecipeIDs` may be missing: scan uses it when present, else `GetFilteredRecipeIDs`.
 - Some values are secret (`issecretvalue`): every read goes through a guard.

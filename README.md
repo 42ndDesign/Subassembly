@@ -20,9 +20,9 @@ from, and [docs/SPEC.md](docs/SPEC.md) for the design.
 | `Prices.lua` | Price providers (Auctionator / TSM / Countinghouse), vendor prices, live AH quotes |
 | `Inventory.lua` | Bags, bank, alts (BagBrother / Syndicator) |
 | `Model.lua` | Builds the live model from all of the above |
-| `Queue.lua` | Craft Next secure button, profession opening, progress, auto-continue, diagnostics |
+| `Queue.lua` | Craft Next secure button, profession opening, progress, diagnostics |
 | `Logistics.lua` | Auctionator shopping list, quotes, bank grab, vendor buying |
-| `UI*.lua`, `Options.lua` | Window, tabs, options panel |
+| `UI*.lua`, `Options.lua` | Docked panel (plan picker, Next card, Tree/Shopping/Queue/Opportunities views), options panel |
 
 ## Develop
 

@@ -9,10 +9,9 @@ local CHECKS = {
   { "useAltInventory", "Use items on your other characters", "Count materials your alts hold (needs BagBrother/Bagnon or Syndicator) and list what to mail." },
   { "useAltRecipes", "Let alts craft steps they know", "Steps only an alt knows are planned for that alt. Off: only this character's recipes count." },
   { "useSkillUp", "Read recipes from SkillUpForever", "Fills in recipes for professions you haven't opened yet, and alts it has seen. Your own scans always win." },
-  { "autoContinue", "Auto-continue crafting", "Start the next batch in the same profession when one finishes. Turns off by itself if the game blocks it." },
   { "vendorAutoBuy", "Buy planned vendor reagents automatically", "When you open a vendor that sells planned reagents, buy them without a click." },
   { "autoQuote", "Live-quote the shopping list when the AH opens", "Walks the real listings for each item and quantity." },
-  { "autoOpen", "Open with the profession window and Auction House", "Only when you have plans." },
+  { "autoOpen", "Open with the profession window, Auction House and bank", "Only when you have plans (at the bank: only when a plan needs something from it)." },
   { "dock", "Dock beside the profession window and Auction House", "Off: the window stays where you drag it." },
 }
 
@@ -67,28 +66,8 @@ local function build()
   active:SetWidth(560)
 
   y = y - 60
-  local ol = W.Text(panel, "GameFontNormal")
-  ol:SetPoint("TOPLEFT", 16, y)
-  ol:SetText("How Craft Next opens a profession")
-  local spell = W.Check(panel, "Cast the profession spell (recommended)",
-    "A secure cast from your key press. Works with Craft Next's key binding and button, not /sub next.")
-  spell:SetPoint("TOPLEFT", 16, y - 20)
-  local api = W.Check(panel, "Use C_TradeSkillUI.OpenTradeSkill",
-    "Try this if the spell doesn't open a window on your client. Also what /sub next uses.")
-  api:SetPoint("TOPLEFT", 16, y - 46)
-  spell:SetScript("OnClick", function() ns.settings.openMode = "spell"; panel:Refresh() end)
-  api:SetScript("OnClick", function() ns.settings.openMode = "api"; panel:Refresh() end)
-
-  local assistBox = W.Check(panel, "Assist mode: find the recipe, I press Create All",
-    "Use this if crafting through Craft Next stops Blizzard's own Create button working (taint) on your client.")
-  assistBox:SetPoint("TOPLEFT", 16, y - 78)
-  assistBox:SetScript("OnClick", function(self)
-    ns.settings.craftMode = self:GetChecked() and "assist" or "direct"
-    ns.Fire("SUB_SETTINGS_CHANGED")
-  end)
-
   local scan = W.Button(panel, "Re-read SkillUpForever recipes", 220, 22)
-  scan:SetPoint("TOPLEFT", 16, y - 112)
+  scan:SetPoint("TOPLEFT", 16, y)
   scan:SetScript("OnClick", function()
     local n = ns.ImportSkillUp()
     ns.Print(ns.SkillUpAPI() and (n .. " recipe entries added.") or "SkillUpForever isn't installed.")
@@ -103,9 +82,6 @@ local function build()
     end
     local src = ns.ActivePriceSource()
     active:SetText(src and ("Using: " .. src) or "|cffff5050No price addon found. Install Auctionator (or TSM / Countinghouse) and scan the AH.|r")
-    spell:SetChecked(ns.settings.openMode ~= "api")
-    api:SetChecked(ns.settings.openMode == "api")
-    assistBox:SetChecked(ns.settings.craftMode == "assist")
     scan:SetEnabled(ns.SkillUpAPI() ~= nil)
   end
   panel:SetScript("OnShow", panel.Refresh)
