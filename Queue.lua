@@ -30,19 +30,32 @@ function ns.NextAction()
   if UnitCastingInfo and UnitCastingInfo("player") then return { kind = "wait", reason = "Crafting..." } end
 
   -- Anything ready in the open profession first, so we don't switch windows needlessly.
+  -- A step whose station (Anvil, Forge) you're not at waits; the client only says while it's open.
+  local awayFrom
   for _, step in ipairs(model.steps) do
     if step.mine and step.ready > 0 and ns.IsProfessionOpen(step.prof) then
-      return { kind = "craft", step = step, n = math.min(step.ready, step.crafts) }
+      local station = ns.MissingStation(step.recipeID)
+      if not station then return { kind = "craft", step = step, n = math.min(step.ready, step.crafts) } end
+      awayFrom = awayFrom or { step = step, station = station }
     end
   end
   local firstBlocked
   for _, step in ipairs(model.steps) do
-    if step.mine and step.ready > 0 then
+    if awayFrom and step.prof == awayFrom.step.prof then
+      -- its window is already open; Craft Next would only close it
+    elseif step.mine and step.ready > 0 then
       return { kind = "open", step = step, reason = "Open " .. step.prof }
     end
     firstBlocked = firstBlocked or step
   end
+  if awayFrom then
+    return { kind = "wait", step = awayFrom.step, station = awayFrom.station,
+      reason = awayFrom.step.recipe.name .. " is made at " .. ns.Article(awayFrom.station) .. "." }
+  end
   local s = firstBlocked
+  if s and s.missingTool then
+    return { kind = "wait", step = s, tool = s.missingTool, reason = "Needs " .. ns.Article(s.missingTool) .. " in your bags." }
+  end
   if s and not s.mine then
     return { kind = "wait", step = s, reason = s.recipe.name .. " is made by " .. ns.CharName(s.crafter) }
   end

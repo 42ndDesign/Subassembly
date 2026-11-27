@@ -93,7 +93,11 @@ UISpecialFrames = {}
 tinsert = table.insert
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
-hooksecurefunc = function() end
+hooksecurefunc = function(t, name, fn)
+  if type(t) == "string" then t, name, fn = _G, t, name end
+  local orig = t[name]
+  t[name] = function(...) local r = { orig(...) }; fn(...); return table.unpack(r) end
+end
 geterrorhandler = function() return function(e) error(e, 0) end end
 GetTime = function() return os.clock() end
 time = os.time
@@ -114,7 +118,7 @@ FauxScrollFrame_OnVerticalScroll = function() end
 NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5
 NUM_BANKBAGSLOTS = 7
 Enum = { CraftingReagentType = { Basic = 1 }, BagIndex = { Bank = -1, CharacterBankTab_1 = 6 },
-  AuctionHouseSortOrder = { Price = 0 }, ItemCommodityStatus = { Commodity = 2 } }
+  AuctionHouseSortOrder = { Price = 0 }, RecipeRequirementType = { SpellFocus = 0, Totem = 1, Area = 2 }, ItemCommodityStatus = { Commodity = 2 } }
 Settings = { RegisterCanvasLayoutCategory = function(p, n) return { GetID = function() return n end } end,
   RegisterAddOnCategory = function() end, OpenToCategory = function() end }
 SlashCmdList = {}
@@ -125,7 +129,7 @@ print = function(...) local t = {} for i = 1, select("#", ...) do t[#t+1] = tost
 -- ---------- items ----------
 ITEMS = { [2840]="Copper Bar", [3576]="Tin Bar", [2841]="Bronze Bar", [4375]="Whirring Bronze Gizmo",
   [7506]="Gnomish Universal Remote", [2770]="Copper Ore", [2771]="Tin Ore", [2592]="Wool Cloth",
-  [814]="Flask of Oil", [818]="Tigerseye", [774]="Malachite" }
+  [814]="Flask of Oil", [818]="Tigerseye", [774]="Malachite", [6219]="Arclight Spanner" }
 C_Item = {
   GetItemInfo = function(id) local n = ITEMS[id]; if n then return n, "|Hitem:"..id.."|h["..n.."]|h", 1,1,1,"","",1,"",1, 5 end end,
   GetItemIconByID = function() return 134400 end,
@@ -138,7 +142,24 @@ C_Container = {
   GetContainerNumSlots = function(bag) if bag == 0 then return 16 elseif bag == -1 then return 28 elseif bag >= 1 and bag <= 4 then return 0 else return 0 end end,
   GetContainerItemInfo = function(bag, slot) local b = BAGS[bag]; local e = b and b[slot]; if e then return { itemID = e[1], stackCount = e[2] } end end,
   PickupContainerItem = function() end, SplitContainerItem = function() end,
+  GetContainerNumFreeSlots = function(bag) if bag == 0 then return 16 - #(BAGS[0] or {}) end return 0 end,
 }
+
+-- ---------- mail ----------
+INBOX = {} -- { { cod = copper, items = { {itemID, count}, ... } } }
+ATTACHMENTS_MAX_RECEIVE = 12
+GetInboxNumItems = function() return #INBOX end
+GetInboxHeaderInfo = function(i) local l = INBOX[i]; return nil, nil, "Auction House", "Auction won", 0, l and l.cod or 0 end
+GetInboxItem = function(i, j) local l = INBOX[i]; local a = l and l.items[j]; if a then return "x", a[1], 134400, a[2] end end
+TakeInboxItem = function(i, j)
+  local l = INBOX[i]; local a = l and table.remove(l.items, j)
+  if a then table.insert(BAGS[0], { a[1], a[2] }) end
+  if l and #l.items == 0 then table.remove(INBOX, i) end
+  FireEvent('MAIL_INBOX_UPDATE')
+end
+SENDING = {}
+GetSendMailItem = function(i) local a = SENDING[i]; if a then return "x", a[1], 134400, a[2] end end
+SendMail = function() end
 
 -- ---------- professions ----------
 RECIPES = {
@@ -169,7 +190,9 @@ C_TradeSkillUI = {
   CraftRecipe = function(id, n) table.insert(crafted, { id, n }) end,
   GetRemainingRecasts = function() return 0 end,
   OpenTradeSkill = function() end,
+  GetRecipeRequirements = function(id) return REQS[id] end,
 }
+REQS = {}
 ProfessionsFrame = newFrame("Frame", "ProfessionsFrame")
 ProfessionsFrame._shown = false
 ProfessionsFrame.CraftingPage = newFrame("Frame", nil, ProfessionsFrame)
@@ -286,6 +309,8 @@ check("AH open: Auctionator searches the list", L("searched ~= nil and #searched
 check("search keeps quantities", L("searched[1].quantity ~= nil and searched[1].isExact == true"))
 check("AH open: Next card is the AH errand", str(L("NS.NextCard().headline")).startswith("Buy "), L("NS.NextCard().headline"))
 check("AH open: card button searches Auctionator", L("NS.NextCard().action.text") == "Search in Auctionator")
+L("function() SubassemblyFrame:Show(); NS.RefreshWindow() end")()
+check("AH open: no second Craft Next in the footer", not L("SubassemblyWindowCraftButton:IsShown()"))
 L("function() AuctionHouseFrame:Hide(); AuctionHouseFrame = nil end")()
 
 print("Craft Next")
@@ -317,6 +342,25 @@ check("secure button cast the profession spell", "type=spell" in log and "spell=
 L("function() OPEN_PROF = 'Engineering'; FlushTimers() end")()
 action = L("NS.NextAction()")
 check("then crafts in Engineering", action.kind == "craft", action.kind)
+
+print("Stations and tools")
+L("""function()
+  TOOLSTEP = NS.NextAction().step.recipeID
+  REQS[TOOLSTEP] = { { name = "Anvil", type = Enum.RecipeRequirementType.SpellFocus, met = false } }
+end""")()
+check("away from the station: waits for it", L("NS.NextAction().station") == "Anvil", L("NS.NextAction().reason"))
+check("card: Go to an Anvil", L("NS.NextCard().headline") == "Go to an Anvil", L("NS.NextCard().headline"))
+L("""function()
+  REQS[TOOLSTEP] = nil
+  NS.db.recipes[TOOLSTEP].tools = { "Arclight Spanner" }
+  NS.Recalc()
+end""")()
+check("missing tool blocks the step", L("NS.NextAction().tool") == "Arclight Spanner", L("NS.NextAction().reason"))
+check("card: Get an Arclight Spanner", L("NS.NextCard().headline") == "Get an Arclight Spanner", L("NS.NextCard().headline"))
+check("the tool is on the shopping list once", L("NS.model.alloc.buy[6219] and NS.model.alloc.buy[6219].qty == 1 and NS.model.alloc.buy[6219].tool"))
+L("function() table.insert(BAGS[0], {6219, 1}); NS.Recalc() end")()
+check("carrying it: crafts again", L("NS.NextAction().kind") == "craft" and not L("NS.model.alloc.buy[6219]"), L("NS.NextAction().reason"))
+L("function() NS.db.recipes[TOOLSTEP].tools = nil; table.remove(BAGS[0]); NS.Recalc() end")()
 
 print("Finished items count")
 L("function() FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 7506, quantity = 1 }); FlushTimers() end")()
@@ -354,6 +398,65 @@ end""")()
 n = L("(function() local t = 0 for _, v in ipairs(bought) do t = t + v end return t end)()")
 # Flask of Oil isn't craftable, so a plan for it is a pure buy of 12 -> 3 bundles of 5 = 15 items
 check("bought whole bundles covering 12 (15 items)", n == 15, (n, list(L("bought").values())))
+
+print("Mailbox")
+L("""function()
+  NS.char.plans = {}; NS.AddPlan(7506, 1) -- needs 2 Flasks of Oil
+  BAGS[0] = {}; BAGS[-1] = {}; FireEvent('BANKFRAME_OPENED'); FireEvent('BANKFRAME_CLOSED')
+  if MerchantFrame then MerchantFrame:Hide() end
+  NS.settings.mailAutoTake = false
+  MailFrame = CreateFrame('Frame', 'MailFrame')
+  if ProfessionsFrame then ProfessionsFrame:Hide() end
+  SubassemblyFrame:Hide()
+  INBOX = { { cod = 0, items = { {814, 1}, {9999, 2} } }, { cod = 500, items = { {814, 3} } } }
+  FireEvent('MAIL_SHOW'); FireEvent('MAIL_INBOX_UPDATE'); FlushTimers()
+end""")()
+check("opening a mailbox with planned items opens the window", L("SubassemblyFrame:IsShown()"))
+check("COD mail doesn't count", L("NS.model.alloc.collect[814]") == 1, L("NS.model.alloc.collect[814]"))
+check("the rest is still to buy", L("NS.model.alloc.buy[814] and NS.model.alloc.buy[814].qty") == 1)
+check("card offers Take from mail", L("NS.NextCard().action and NS.NextCard().action.text") == "Take from mail", L("NS.NextCard().headline"))
+L("function() NS.TakeFromMail(false); FlushTimers() end")()
+check("took the planned attachment", L("BAGS[0][1] and BAGS[0][1][1] == 814 and BAGS[0][1][2] == 1"))
+check("left the unplanned item and the COD letter", L("#INBOX == 2 and INBOX[1].items[1][1] == 9999 and INBOX[2].cod == 500"))
+
+L("""function()
+  C_AuctionHouse = { StartCommoditiesPurchase = function() end, PlaceBid = function() end }
+  FireEvent('AUCTION_HOUSE_SHOW'); FireEvent('AUCTION_HOUSE_CLOSED'); FlushTimers()
+  C_AuctionHouse.StartCommoditiesPurchase(814, 1)
+  FireEvent('COMMODITY_PURCHASE_SUCCEEDED'); NS.Recalc()
+end""")()
+check("an AH purchase counts as on the way", L("NS.model.alloc.incoming[814]") == 1, L("NS.model.alloc.incoming[814]"))
+check("nothing left to buy after it", L("NS.model.alloc.buy[814] == nil"))
+L("""function()
+  table.insert(INBOX, { cod = 0, items = { {814, 1} } })
+  FireEvent('MAIL_INBOX_UPDATE'); NS.Recalc()
+end""")()
+check("once it arrives it's in the mailbox, not double-counted",
+  L("NS.model.alloc.collect[814] == 1 and NS.model.alloc.incoming[814] == nil"), (L("NS.model.alloc.collect[814]"), L("NS.model.alloc.incoming[814]")))
+
+L("""function()
+  NS.db.characters['Player-1-0000BBBB'] = { name = 'Banker', recipes = {}, profs = {} }
+  SENDING = { {2592, 4} }
+  SendMail('Banker', 'mats', ''); FireEvent('MAIL_SEND_SUCCESS')
+end""")()
+check("mail to your own alt is on its way to them",
+  L("(function() local e = NS.db.characters['Player-1-0000BBBB'].incoming; return e and e[1].id == 2592 and e[1].n == 4 end)()"))
+
+L("function() NS.settings.mailAutoTake = true; FireEvent('MAIL_CLOSED'); FlushTimers(); BAGS[0] = {}; FireEvent('MAIL_SHOW'); FireEvent('MAIL_INBOX_UPDATE'); FlushTimers() end")()
+check("auto-take takes it when the mailbox opens", L("BAGS[0][1] and BAGS[0][1][1] == 814 and BAGS[0][1][2] == 1"))
+L("function() FireEvent('MAIL_CLOSED'); FlushTimers() end")()
+check("closing the mailbox closes the window", not L("SubassemblyFrame:IsShown()"))
+L("function() NS.settings.mailAutoTake = false; INBOX = {}; MailFrame = nil end")()
+
+print("Bank auto-grab")
+L("""function()
+  NS.settings.bankAutoGrab = true
+  BAGS[0] = {}; BAGS[-1] = { {814, 5} }
+  FireEvent('BANKFRAME_OPENED'); FlushTimers()
+  FireEvent('BANKFRAME_CLOSED'); FlushTimers()
+  NS.settings.bankAutoGrab = false
+end""")()
+check("auto-grab runs when the bank opens", any("from the bank" in l for l in list(L("printed").values())[-2:]))
 
 print("Leaked globals")
 allowed = {"MerchantFrame", "SubassemblyDB", "SubassemblyCharDB", "SubassemblyFrame", "SubassemblyCraftButton",

@@ -18,6 +18,7 @@ Planner.lua
 Recipes.lua
 Prices.lua
 Inventory.lua
+Mail.lua
 Model.lua
 Queue.lua
 Logistics.lua

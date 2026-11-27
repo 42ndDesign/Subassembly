@@ -32,6 +32,7 @@ shopping list and queues the crafts across professions.
 | `Recipes.lua` | Scans open profession windows into the recipe cache; SkillUp fill-in |
 | `Prices.lua` | Price providers, vendor price cache, live AH quotes |
 | `Inventory.lua` | Live bags/bank for this character; alts via BagBrother/Syndicator |
+| `Mail.lua` | Inbox snapshot at the mailbox, AH purchases and mail to your own characters noted as on the way, Take from mail |
 | `Planner.lua` | **Pure.** Cost tree, buy/make choice, allocation, shopping list, craft order, opportunities |
 | `Queue.lua` | Craft Next button/keybind, profession switching, completion tracking |
 | `Logistics.lua` | Bank grab, vendor auto-buy, Auctionator shopping list, mail list |

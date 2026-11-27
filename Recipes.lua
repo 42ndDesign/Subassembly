@@ -139,6 +139,79 @@ local function isOwnWindow()
   return true
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Requirements that aren't used up: a tool carried in the bags (the client calls it a Totem:
+-- Arclight Spanner, Blacksmith Hammer, Runed Copper Rod...) and a station (SpellFocus or Area:
+-- Anvil, Forge, Cooking Fire). Same read as SkillUpForever.
+-- ---------------------------------------------------------------------------------------------
+function ns.LiveRequirements(recipeID)
+  if not (C and C.GetRecipeRequirements) then return {} end
+  local ok, list = pcall(C.GetRecipeRequirements, recipeID)
+  return ok and type(list) == "table" and list or {}
+end
+
+local function requirementKind(req)
+  local RT = Enum and Enum.RecipeRequirementType
+  local kind = ns.plain(req.type)
+  if not RT or kind == nil then return end
+  if kind == RT.Totem then return "tool" end
+  if kind == RT.SpellFocus or kind == RT.Area then return "station" end
+end
+
+local function readRequirements(id)
+  local tools, stations = {}, {}
+  for _, req in ipairs(ns.LiveRequirements(id)) do
+    local name, kind = ns.plain(req.name), requirementKind(req)
+    if type(name) == "string" and name ~= "" then
+      if kind == "tool" then tools[#tools + 1] = name
+      elseif kind == "station" then stations[#stations + 1] = name end
+    end
+  end
+  return #tools > 0 and tools or nil, #stations > 0 and stations or nil
+end
+
+-- Live: is this requirement met right now? true/false, or nil when the client doesn't say
+-- (the recipe's profession isn't open).
+function ns.RequirementMet(recipeID, name)
+  for _, req in ipairs(ns.LiveRequirements(recipeID)) do
+    if ns.plain(req.name) == name then
+      local met = ns.plain(req.met)
+      if met == true or met == false then return met end
+    end
+  end
+end
+
+-- The first station this recipe needs that you're not at; only known while its profession is open.
+function ns.MissingStation(recipeID)
+  for _, req in ipairs(ns.LiveRequirements(recipeID)) do
+    if requirementKind(req) == "station" and ns.plain(req.met) == false then return ns.plain(req.name) end
+  end
+end
+
+-- Classic tools by name, for when the item isn't in the client's cache yet.
+local KNOWN_TOOLS = {
+  ["arclight spanner"] = 6219, ["gyromatic micro-adjustor"] = 10498, ["blacksmith hammer"] = 5956,
+  ["mining pick"] = 2901, ["skinning knife"] = 7005, ["philosopher's stone"] = 9149,
+  ["runed copper rod"] = 6218, ["runed silver rod"] = 6339, ["runed golden rod"] = 11130,
+  ["runed truesilver rod"] = 11145, ["runed arcanite rod"] = 16207, ["flint and tinder"] = 4471,
+}
+function ns.ToolItemID(name)
+  if type(name) ~= "string" then return end
+  local id = KNOWN_TOOLS[name:lower()]
+  if id then return id end
+  if C_Item and C_Item.GetItemInfoInstant then
+    local ok, found = pcall(C_Item.GetItemInfoInstant, name)
+    if ok and type(found) == "number" then return found end
+  end
+end
+
+function ns.HasTool(itemID)
+  if not itemID then return false end
+  if (ns.BagCounts()[itemID] or 0) > 0 then return true end
+  local count = C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID) -- includes equipped
+  return (ns.plain(count) or 0) > 0
+end
+
 local function readRecipe(id)
   local info = C.GetRecipeInfo(id)
   if not info or not ns.plain(info.learned) then return nil end
@@ -155,7 +228,9 @@ local function readRecipe(id)
   end
   local output = ns.plain(schematic.outputItemID)
   local qmin, qmax = ns.plain(schematic.quantityMin) or 1, ns.plain(schematic.quantityMax) or 1
+  local tools, stations = readRequirements(id)
   return {
+    tools = tools, stations = stations,
     name = ns.plain(info.name), icon = ns.plain(info.icon),
     output = (output and output > 0) and output or nil,
     yield = ((qmin + qmax) / 2 > 0) and (qmin + qmax) / 2 or 1,

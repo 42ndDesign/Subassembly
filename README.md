@@ -19,6 +19,7 @@ from, and [docs/SPEC.md](docs/SPEC.md) for the design.
 | `Recipes.lua` | Reads profession windows into the recipe cache; optional SkillUpForever import |
 | `Prices.lua` | Price providers (Auctionator / TSM / Countinghouse), vendor prices, live AH quotes |
 | `Inventory.lua` | Bags, bank, alts (BagBrother / Syndicator) |
+| `Mail.lua` | Mailbox: what's waiting or on the way, Take from mail |
 | `Model.lua` | Builds the live model from all of the above |
 | `Queue.lua` | Craft Next secure button, profession opening, progress, diagnostics |
 | `Logistics.lua` | Auctionator shopping list, quotes, bank grab, vendor buying |

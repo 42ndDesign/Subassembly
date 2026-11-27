@@ -46,6 +46,8 @@ function ns.BuildShoppingPage(page, width)
     row.total:SetText(item.unit and ns.Money(item.unit * item.qty) or (item.kind == "buy" and ns.Money(nil) or ""))
     local src
     if item.kind == "grab" then src = "bank"
+    elseif item.kind == "collect" then src = "mailbox"
+    elseif item.kind == "incoming" then src = "|cff88bbffon the way|r"
     elseif item.kind == "mail" then src = item.owner
     else
       src = item.source and SOURCE_LABEL[item.source] or "|cffff8040no price|r"
@@ -58,6 +60,13 @@ function ns.BuildShoppingPage(page, width)
     local lines
     if item.unit then lines = { { "Each", ns.Money(item.unit) }, { "Total", ns.Money(item.unit * item.qty) } } end
     if item.kind == "mail" then lines = { "On " .. item.owner .. ": mail it to this character." } end
+    if item.kind == "collect" then lines = { "In your mailbox. Take from mail at any mailbox." } end
+    if item.tool then
+      lines = lines or {}
+      table.insert(lines, "A tool: one in your bags is enough, and crafting doesn't use it up.")
+      src = (src or "") .. " |cff88bbff· tool|r"
+    end
+    if item.kind == "incoming" then lines = { "Bought or mailed to you; no mailbox has shown it yet." } end
     row:SetScript("OnEnter", function(self) W.ItemTooltip(self, item.itemID, lines) end)
   end)
   list:SetPoint("TOPLEFT", 0, -26)
@@ -68,17 +77,24 @@ function ns.BuildShoppingPage(page, width)
     if m then
       if #m.ahRows > 0 then
         data[#data + 1] = { section = "Auction House" }
-        for _, r in ipairs(m.ahRows) do data[#data + 1] = { kind = "buy", itemID = r.itemID, qty = r.qty, unit = r.unit, source = r.source } end
+        for _, r in ipairs(m.ahRows) do data[#data + 1] = { kind = "buy", itemID = r.itemID, qty = r.qty, unit = r.unit, source = r.source, tool = r.tool } end
       end
       if #m.vendorRows > 0 then
         data[#data + 1] = { section = "Vendor" }
-        for _, r in ipairs(m.vendorRows) do data[#data + 1] = { kind = "buy", itemID = r.itemID, qty = r.qty, unit = r.unit, source = r.source } end
+        for _, r in ipairs(m.vendorRows) do data[#data + 1] = { kind = "buy", itemID = r.itemID, qty = r.qty, unit = r.unit, source = r.source, tool = r.tool } end
       end
       local grabs = {}
       for id, n in pairs(m.alloc.grab) do grabs[#grabs + 1] = { kind = "grab", itemID = id, qty = n } end
       if #grabs > 0 then
         data[#data + 1] = { section = "Your bank" }
         for _, g in ipairs(grabs) do data[#data + 1] = g end
+      end
+      local box = {}
+      for id, n in pairs(m.alloc.collect) do box[#box + 1] = { kind = "collect", itemID = id, qty = n } end
+      for id, n in pairs(m.alloc.incoming) do box[#box + 1] = { kind = "incoming", itemID = id, qty = n } end
+      if #box > 0 then
+        data[#data + 1] = { section = "Your mailbox" }
+        for _, g in ipairs(box) do data[#data + 1] = g end
       end
       local mails = {}
       for owner, box in pairs(m.alloc.mail) do
@@ -94,7 +110,7 @@ function ns.BuildShoppingPage(page, width)
     if #data == 0 then data[1] = { section = "|cff888888Nothing to get: you have everything.|r" }; total:SetText("") end
     list:SetData(data)
     send:SetEnabled(ns.HasAuctionatorLists() and m and #m.ahRows > 0 or false)
-    page.hint = "Bags count first, then bank" .. (ns.settings.useAltInventory and ", then alts." or ".")
+    page.hint = "Bags count first, then mail, then bank" .. (ns.settings.useAltInventory and ", then alts." or ".")
   end
 end
 
@@ -110,7 +126,7 @@ function ns.BuildQueuePage(page, width)
   local list = W.List(page, 20, 15, width, function(row)
     row.num = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.num:SetPoint("LEFT", 0, 0); row.num:SetWidth(16)
     row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(14, 14); row.icon:SetPoint("LEFT", 22, 0)
-    row.status = W.Text(row, nil, "RIGHT"); row.status:SetPoint("RIGHT", 0, 0); row.status:SetWidth(96)
+    row.status = W.Text(row, nil, "RIGHT"); row.status:SetPoint("RIGHT", 0, 0); row.status:SetWidth(132)
     row.crafts = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.crafts:SetPoint("RIGHT", row.status, "LEFT", -4, 0); row.crafts:SetWidth(32)
     row.name = W.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
@@ -124,6 +140,9 @@ function ns.BuildQueuePage(page, width)
     local status
     if not step.mine then status = "|cffccaa66on " .. ns.CharName(step.crafter) .. "|r"
     elseif step.ready >= step.crafts then status = "|cff40ff40ready|r"
+    elseif step.missingTool then status = "|cffff8040needs " .. step.missingTool .. "|r"
+    elseif step.ready > 0 and ns.IsProfessionOpen(step.prof) and ns.MissingStation(step.recipeID) then
+      status = "|cffff8040at " .. ns.Article(ns.MissingStation(step.recipeID)) .. "|r"
     elseif step.ready > 0 then status = "|cffffd060" .. step.ready .. " ready now|r"
     else status = "|cff999999needs materials|r" end
     row.status:SetText(status)

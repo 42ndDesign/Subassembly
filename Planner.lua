@@ -148,12 +148,14 @@ end
 -- Allocation: turn choices + inventory into grab / mail / buy / craft lists
 -- ---------------------------------------------------------------------------------------------
 
--- pool = { [itemID] = { bags=n, bank=n, alts={ {owner=, n=}, ... } } } (consumed in place)
+-- pool = { [itemID] = { bags=n, mail=n, incoming=n, bank=n, alts={ {owner=, n=}, ... } } }
+--   (consumed in place). mail: in this character's mailbox; incoming: bought or sent, not seen yet.
 -- opts = { useBank=bool, useAlts=bool }
--- Returns an allocation: { grab={[id]=n}, mail={[owner]={[id]=n}}, buy={[id]={qty=,source=,unit=}},
+-- Returns an allocation: { grab={[id]=n}, collect={[id]=n} (from the mailbox),
+--   incoming={[id]=n}, mail={[owner]={[id]=n}}, buy={[id]={qty=,source=,unit=}},
 --   steps={[recipeID]={crafts=,recipe=,crafter=,depth=}}, used={[id]=n} }
 function Planner.NewAllocation()
-  return { grab = {}, mail = {}, buy = {}, steps = {}, used = {} }
+  return { grab = {}, collect = {}, incoming = {}, mail = {}, buy = {}, steps = {}, used = {} }
 end
 
 local function take(pool, itemID, need, opts, alloc)
@@ -163,6 +165,16 @@ local function take(pool, itemID, need, opts, alloc)
   if n > 0 then
     have.bags = have.bags - n; need = need - n
     alloc.used[itemID] = (alloc.used[itemID] or 0) + n
+  end
+  -- already yours, waiting at the mailbox (or on its way there)
+  for _, field in ipairs({ "mail", "incoming" }) do
+    n = need > 0 and math.min(have[field] or 0, need) or 0
+    if n > 0 then
+      have[field] = have[field] - n; need = need - n
+      local into = field == "mail" and alloc.collect or alloc.incoming
+      into[itemID] = (into[itemID] or 0) + n
+      alloc.used[itemID] = (alloc.used[itemID] or 0) + n
+    end
   end
   if need > 0 and opts.useBank then
     n = math.min(have.bank or 0, need)
@@ -253,7 +265,7 @@ end
 function Planner.ShoppingRows(alloc)
   local rows = {}
   for itemID, b in pairs(alloc.buy) do
-    rows[#rows + 1] = { itemID = itemID, qty = b.qty, unit = b.unit, source = b.source,
+    rows[#rows + 1] = { itemID = itemID, qty = b.qty, unit = b.unit, source = b.source, tool = b.tool,
       total = b.unit and b.unit * b.qty or nil }
   end
   table.sort(rows, function(a, b)

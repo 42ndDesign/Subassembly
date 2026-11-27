@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.2.0
+
+- The panel is a little wider (420 px) so each part shows a Buy | Make toggle with the current choice lit, instead of one chip.
+- The footer hint is no longer cut off.
+- Options has a gear icon and a frame.
+- Removed the small Craft Next button from the footer. Craft Next is the big button in the Next card; while the card is about the AH, bank, mailbox or a vendor, use the key binding.
+- Mail counts as yours. At a mailbox Subassembly reads your inbox (as Bagnon does) and plans with what's there; AH purchases and mail you send your own characters count as "on the way" until a mailbox shows them, so the shopping list stops asking you to buy them again.
+- At a mailbox the Next card offers **Take from mail**: only what your plans need, one attachment at a time, never COD letters or gold. Opening a mailbox with planned materials in it opens the panel.
+- New options, off by default: take planned materials from the mail automatically, and take them from the bank automatically.
+- Tools and stations. Recipes that need a tool in your bags (Arclight Spanner, Blacksmith Hammer, Runed Copper Rod...) or a station (Anvil, Forge) say so. A missing tool blocks that step: the Next card says "Get an Arclight Spanner", and it's fetched from your mailbox or bank or added to the shopping list once (not per craft). Away from the station, the card says "Go to an Anvil" instead of trying to craft. Hover a part in the Tree for its station and tools. Read from the profession window, so open each profession once after updating.
+
 ## v0.1.0
 
 First release.

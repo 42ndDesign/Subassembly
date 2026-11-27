@@ -23,8 +23,14 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] At the AH the Next card says **Search in Auctionator**: a "Subassembly" list appears in Auctionator's Shopping tab with quantities.
 - [ ] At a trade-goods vendor: the Next card's **Buy from vendor** buys the planned Flasks of Oil (if the vendor sells them),
       in whole bundles. Then buy something by hand from the same vendor: does it still work?
+- [ ] Buy a planned reagent at the AH (through Auctionator). The Shopping view moves it to **Your mailbox** as *on the way*, and it leaves the buy list.
+- [ ] Open a mailbox: the panel opens beside it, the item shows as *mailbox*, and **Take from mail** takes only planned items. A COD letter and other mail stay put.
+- [ ] Mail a planned reagent from an alt to this character; log in here: it shows as *on the way* before you visit a mailbox.
+- [ ] Options: turn on "Take planned materials from the mail automatically" and "…from the bank automatically"; opening the mailbox / bank takes them without a click.
 
 ## 4. Crafting (the important unknowns)
+- [ ] Plan an Engineering item with the Arclight Spanner in your bank: the Next card says "Get an Arclight Spanner", Shopping lists it under Your bank (×1), and the Queue says "needs Arclight Spanner". Carry it: the step is craftable again.
+- [ ] Plan a Blacksmithing item away from an anvil with the Blacksmithing window open: the Next card says "Go to an Anvil". Walk to one: Craft Next crafts.
 - [ ] Bind *Craft next step* (Esc → Options → Keybindings → AddOns → Subassembly).
 - [ ] With Mining open and ore in bags: press the key. **Does it smelt?** (CraftRecipe from a key press)
 - [ ] Close all profession windows, press the key. **Does Mining/Smelting open?** (secure spell cast)

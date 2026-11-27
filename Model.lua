@@ -51,6 +51,7 @@ function ns.Recalc()
     step.mine = step.crafter == me
     step.ready = step.mine and craftableNow(step, bags) or 0
   end
+  ns.PlanTools(model, bags)
 
   model.shopping, model.vendorRows, model.ahRows = Planner.ShoppingRows(model.alloc), {}, {}
   local buyTotal, unpriced = 0, 0
@@ -79,6 +80,39 @@ function ns.Recalc()
   ns.model = model
   ns.Fire("SUB_MODEL_UPDATED", model)
   return model
+end
+
+-- Tools: a step of yours that needs one you aren't carrying can't be crafted. Each missing tool
+-- is fetched once (mailbox, then bank, then on its way) or bought, never multiplied by crafts.
+function ns.PlanTools(model, bags)
+  local alloc, seen = model.alloc, {}
+  model.tools = {}
+  local mail, incoming = ns.MailCounts and ns.MailCounts(true) or {}, ns.IncomingCounts and ns.IncomingCounts() or {}
+  local bank = ns.settings.useBank and ns.BankCounts() or {}
+  for _, step in ipairs(model.steps) do
+    for _, name in ipairs(step.mine and step.recipe.tools or {}) do
+      local id = ns.ToolItemID(name)
+      local have = ns.HasTool(id) or ns.RequirementMet(step.recipeID, name) == true
+      if not have then
+        step.missingTool = step.missingTool or name
+        step.ready = 0
+        if not seen[name] then
+          seen[name] = true
+          local t = { name = name, itemID = id, recipe = step.recipe.name, where = "buy" }
+          if id and (mail[id] or 0) > 0 then t.where = "mail"; alloc.collect[id] = (alloc.collect[id] or 0) + 1
+          elseif id and (bank[id] or 0) > 0 then t.where = "bank"; alloc.grab[id] = (alloc.grab[id] or 0) + 1
+          elseif id and (incoming[id] or 0) > 0 then t.where = "incoming"; alloc.incoming[id] = (alloc.incoming[id] or 0) + 1
+          elseif id then
+            local unit, source = ns.BuyUnit(id, 1)
+            local b = alloc.buy[id] or { qty = 0, unit = unit, source = source }
+            b.qty, b.tool = b.qty + 1, true
+            alloc.buy[id] = b
+          else t.where = "unknown" end
+          model.tools[#model.tools + 1] = t
+        end
+      end
+    end
+  end
 end
 
 -- Debounced recalculation.

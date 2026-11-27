@@ -180,10 +180,13 @@ end
 -- ---------------------------------------------------------------------------------------------
 function ns.BuildPool(wanted)
   local bags, bank = ns.BagCounts(), ns.BankCounts()
+  local mail = ns.MailCounts and ns.MailCounts(true) or {}
+  local incoming = ns.IncomingCounts and ns.IncomingCounts() or {}
   local alts = ns.settings.useAltInventory and ns.AltCounts(wanted) or {}
   local pool = {}
   for id in pairs(wanted) do
-    local entry = { bags = bags[id] or 0, bank = bank[id] or 0, alts = {} }
+    local entry = { bags = bags[id] or 0, mail = mail[id] or 0, incoming = incoming[id] or 0,
+      bank = bank[id] or 0, alts = {} }
     for _, a in ipairs(alts[id] or {}) do entry.alts[#entry.alts + 1] = { owner = a.owner, n = a.n } end
     pool[id] = entry
   end

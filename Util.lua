@@ -98,6 +98,12 @@ function ns.CharName(charKey)
   return c and c.name or "?"
 end
 
+-- "an Anvil", "a Blacksmith Hammer".
+function ns.Article(name)
+  name = tostring(name or "?")
+  return (name:match("^[AEIOUaeiou]") and "an " or "a ") .. name
+end
+
 -- Count of a table's keys.
 function ns.Count(t)
   local n = 0

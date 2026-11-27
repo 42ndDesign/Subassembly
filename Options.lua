@@ -10,8 +10,10 @@ local CHECKS = {
   { "useAltRecipes", "Let alts craft steps they know", "Steps only an alt knows are planned for that alt. Off: only this character's recipes count." },
   { "useSkillUp", "Read recipes from SkillUpForever", "Fills in recipes for professions you haven't opened yet, and alts it has seen. Your own scans always win." },
   { "vendorAutoBuy", "Buy planned vendor reagents automatically", "When you open a vendor that sells planned reagents, buy them without a click." },
+  { "bankAutoGrab", "Take planned materials from the bank automatically", "When you open your bank, move what your plans need into your bags without a click." },
+  { "mailAutoTake", "Take planned materials from the mail automatically", "When you open a mailbox, take what your plans need. Leaves everything else, COD letters and gold alone." },
   { "autoQuote", "Live-quote the shopping list when the AH opens", "Walks the real listings for each item and quantity." },
-  { "autoOpen", "Open with the profession window, Auction House and bank", "Only when you have plans (at the bank: only when a plan needs something from it)." },
+  { "autoOpen", "Open with the profession window, Auction House, bank and mailbox", "Only when you have plans (at the bank or mailbox: only when a plan needs something there)." },
   { "dock", "Dock beside the profession window and Auction House", "Off: the window stays where you drag it." },
 }
 

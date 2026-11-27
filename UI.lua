@@ -6,7 +6,7 @@ local _, ns = ...
 local W = ns.W
 local unpack = unpack or table.unpack
 
-local WIDTH, HEIGHT = 380, 640
+local WIDTH, HEIGHT = 420, 640
 local PAD = 10
 local INNER = WIDTH - 2 * PAD
 local frame, tabs, pages, current = nil, {}, {}, nil
@@ -33,6 +33,7 @@ local function dockTarget()
   if AuctionHouseFrame and AuctionHouseFrame:IsShown() then return AuctionHouseFrame end
   if ProfessionsFrame and ProfessionsFrame:IsShown() then return ProfessionsFrame end
   if BankFrame and BankFrame:IsShown() and ns.BankIsOpen() then return BankFrame end
+  if MailFrame and MailFrame:IsShown() and ns.MailIsOpen() then return MailFrame end
 end
 
 function ns.Dock()
@@ -121,6 +122,13 @@ function ns.NextCard()
       reason = "Crafting only uses your bags, so these move there.",
       action = { text = "Grab from bank", enabled = true, fn = ns.GrabFromBank } }
   end
+  if ns.MailIsOpen() and next(m.alloc.collect) then
+    local n = 0
+    for _ in pairs(m.alloc.collect) do n = n + 1 end
+    return { label = "NEXT · AT THE MAILBOX", headline = "Take " .. plural(n, "item") .. " from the mail",
+      reason = "Only what your plans need. COD letters, gold and everything else stay put.",
+      action = { text = "Take from mail", enabled = true, fn = function() ns.TakeFromMail(false) end } }
+  end
   if MerchantFrame and MerchantFrame:IsShown() and #m.vendorRows > 0 then
     return { label = "NEXT · AT THE VENDOR", headline = "Buy " .. plural(#m.vendorRows, "reagent") .. " here",
       reason = "Buys what this vendor sells from your list, in whole bundles.",
@@ -151,13 +159,29 @@ function ns.NextCard()
   elseif action.reason == "In combat." or action.reason == "Crafting..." then
     card.headline = action.reason == "In combat." and "In combat" or "Crafting…"
     card.reason = action.reason == "In combat." and "Craft Next works again after combat." or "Press again when this batch finishes."
+  elseif action.station then
+    card.headline = "Go to " .. ns.Article(action.station)
+    card.reason = ("%s ×%d is made at %s. Craft Next works once you're there."):format(
+      action.step.recipe.name or "?", action.step.crafts, ns.Article(action.station))
+  elseif action.tool then
+    card.headline = "Get " .. ns.Article(action.tool)
+    local where
+    for _, t in ipairs(m.tools or {}) do if t.name == action.tool then where = t.where end end
+    card.reason = (action.step.recipe.name or "?") .. " needs it in your bags; it isn't used up. "
+      .. (where == "bank" and "It's in your bank." or where == "mail" and "It's in your mailbox."
+        or where == "incoming" and "It's on the way by mail." or where == "buy" and "It's on the shopping list."
+        or "Subassembly can't tell which item it is.")
   else
     card.headline = "Get the materials"
     local bits = {}
     if #m.shopping > 0 then bits[#bits + 1] = ("%s to buy (%s)"):format(plural(#m.shopping, "item"), ns.Money(m.buyTotal)) end
     local g, mail = countGrab(m), countMail(m)
     if g > 0 then bits[#bits + 1] = g .. " in your bank" end
+    local inMail, onWay = ns.Count(m.alloc.collect), ns.Count(m.alloc.incoming)
+    if inMail > 0 then bits[#bits + 1] = inMail .. " in the mail" end
+    if onWay > 0 then bits[#bits + 1] = onWay .. " on the way by mail" end
     if mail > 0 then bits[#bits + 1] = mail .. " to mail from alts" end
+    if #(m.tools or {}) > 0 then bits[#bits + 1] = plural(#m.tools, "tool") .. " to carry" end
     card.reason = (#bits > 0 and table.concat(bits, ", ") .. ". " or "") .. "See Shopping."
   end
   return card
@@ -177,18 +201,17 @@ end
 
 -- Craft Next lives in the card when crafting is the next thing, else in the footer.
 -- It's a secure button: only move it out of combat.
+-- Craft Next lives only in the Next card. When the card is about something else (an errand
+-- window is open), it's hidden; the key binding still works through SubassemblyCraftButton.
 local function placeCraft(inCard, bright)
   local craft = frame.craft
   if InCombatLockdown() then return end
+  if not inCard then craft:Hide() return end
   craft:ClearAllPoints()
-  if inCard then
-    craft:SetSize(INNER - 20, 32)
-    craft:SetPoint("BOTTOMLEFT", frame.card, "BOTTOMLEFT", 10, 10)
-  else
-    craft:SetSize(150, 22)
-    craft:SetPoint("BOTTOMRIGHT", -PAD, 8)
-  end
-  W.StyleButton(craft, (inCard and bright) and "primary" or "quiet")
+  craft:SetSize(INNER - 20, 32)
+  craft:SetPoint("BOTTOMLEFT", frame.card, "BOTTOMLEFT", 10, 10)
+  W.StyleButton(craft, bright and "primary" or "quiet")
+  craft:Show()
 end
 
 local function refreshCard()
@@ -461,8 +484,10 @@ local function build()
 
   -- view tabs
   local tx = PAD
+  local TAB_W = { Tree = 62, Shopping = 98, Queue = 80, Opportunities = 112 }
+  local scale = (INNER - 2 * (#VIEWS - 1)) / 352
   for _, name in ipairs(VIEWS) do
-    local w = ({ Tree = 62, Shopping = 98, Queue = 80, Opportunities = 112 })[name]
+    local w = math.floor(TAB_W[name] * scale)
     local tab = W.FlatButton(frame, name, w, 24, "tabOff")
     tab:SetPoint("TOPLEFT", tx, -238)
     tab:SetScript("OnClick", function() ns.SelectTab(name) end)
@@ -486,12 +511,20 @@ local function build()
   end
 
   -- footer
-  local opts = W.FlatButton(frame, "Options", 64, 22, "plain")
-  opts:SetPoint("BOTTOMLEFT", PAD - 4, 8)
+  local opts = W.FlatButton(frame, "Options", 86, 22, "quiet")
+  opts:SetPoint("BOTTOMLEFT", PAD, 8)
+  opts.gear = opts:CreateTexture(nil, "ARTWORK")
+  opts.gear:SetSize(16, 16)
+  opts.gear:SetPoint("LEFT", 6, 0)
+  opts.gear:SetTexture("Interface\\Buttons\\UI-OptionsButton")
+  local ofs = opts:GetFontString()
+  if ofs then ofs:ClearAllPoints(); ofs:SetPoint("LEFT", opts.gear, "RIGHT", 4, 0) end
   opts:SetScript("OnClick", function() ns.OpenOptions() end)
+  W.Tip(opts, "Options", "Subassembly settings (also /sub options).")
+  frame.opts = opts
   frame.hint = W.Text(frame, "GameFontDisableSmall")
-  frame.hint:SetPoint("LEFT", opts, "RIGHT", 4, 0)
-  frame.hint:SetWidth(INNER - 64 - 160)
+  frame.hint:SetPoint("LEFT", opts, "RIGHT", 8, 0)
+  frame.hint:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -PAD, 19)
 
   buildMenu()
 
@@ -522,7 +555,7 @@ end
 ns.On("SUB_MODEL_UPDATED", ns.RefreshWindow)
 ns.On("SUB_ITEM_LOADED", ns.RefreshWindow)
 ns.On("UNIT_SPELLCAST_STOP", function(unit) if unit == "player" then ns.RefreshWindow() end end)
-for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED",
+for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MAIL_SHOW", "MAIL_CLOSED",
   "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "UPDATE_BINDINGS" }) do
   ns.On(ev, function() C_Timer.After(0, ns.RefreshWindow) end)
 end
@@ -643,30 +676,41 @@ function ns.UIDiagnostics()
   }
 end
 
--- Opening the bank with planned materials in it opens the window (its Next card offers
--- Grab from bank); closing the bank closes it again if that's what opened it.
--- Inventory.lua's BANKFRAME_OPENED handler runs first (load order), so the bank is read.
-ns.On("BANKFRAME_OPENED", function()
+-- Opening the bank or a mailbox with planned materials there opens the window (its Next card
+-- offers Grab from bank / Take from mail); closing it closes the window again if that's what
+-- opened it. Inventory.lua and Mail.lua read the bank and inbox first (load order).
+local function openForErrand(isOpen, field)
   if InCombatLockdown() or not ns.settings.autoOpen or not ns.char or #ns.char.plans == 0 then return end
   if frame and frame:IsShown() then return end
   local m = ns.Recalc()
-  if m and next(m.alloc.grab) then
-    -- next frame, so the bank window is up to dock against
+  if m and next(m.alloc[field]) then
+    -- next frame, so the bank or mail window is up to dock against
     C_Timer.After(0, function()
-      if InCombatLockdown() or not ns.BankIsOpen() then return end
+      if InCombatLockdown() or not isOpen() then return end
       ns.ShowWindow()
       autoOpened = true
       ns.Dock()
     end)
   end
-end)
-ns.On("BANKFRAME_CLOSED", function()
+end
+local function closeErrand()
   C_Timer.After(0, function()
     if InCombatLockdown() then return end
     if autoOpened and frame and frame:IsShown() and not dockTarget() then frame:Hide() end
     ns.Dock()
   end)
+end
+ns.On("BANKFRAME_OPENED", function() openForErrand(ns.BankIsOpen, "grab") end)
+ns.On("BANKFRAME_CLOSED", closeErrand)
+-- the inbox arrives a moment after MAIL_SHOW; act on the first update
+local mailJustOpened = false
+ns.On("MAIL_SHOW", function() mailJustOpened = true end)
+ns.On("MAIL_INBOX_UPDATE", function()
+  if not mailJustOpened then return end
+  mailJustOpened = false
+  openForErrand(ns.MailIsOpen, "collect")
 end)
+ns.On("MAIL_CLOSED", function() mailJustOpened = false; closeErrand() end)
 
 ns.On("ADDON_LOADED", function(name)
   if name == "Blizzard_Professions" then hookFrame(ProfessionsFrame); addProfessionsButtons(ProfessionsFrame) end
@@ -717,6 +761,12 @@ local function nodeTooltip(row)
   if n.saving then
     lines[#lines + 1] = { n.saving >= 0 and "Making saves" or "Making costs extra", ns.Money(math.abs(n.saving)) }
   end
+  local r = n.canMake and n.choice == "make" and n.recipe
+  if r and r.stations then lines[#lines + 1] = { "Made at", table.concat(r.stations, ", ") } end
+  for _, tool in ipairs(r and r.tools or {}) do
+    local have = ns.HasTool(ns.ToolItemID(tool))
+    lines[#lines + 1] = { "Tool (not used up)", (have and "|cff40ff40" or "|cffff6060") .. tool .. "|r" }
+  end
   if n.isRoot then
     lines[#lines + 1] = { "Sells for (after 5% cut)", ns.Money(n.revenue) }
     lines[#lines + 1] = { "Profit", n.profit and ns.SignedMoney(n.profit) or "?" }
@@ -727,7 +777,7 @@ local function nodeTooltip(row)
 end
 
 function ns.BuildTreePage(page, width)
-  page.hint = "Click Make/Buy to switch a part."
+  page.hint = "Click Buy or Make to switch a part. Hover for prices."
   local tree = W.List(page, 20, 17, width, function(row)
     row.toggle = CreateFrame("Button", nil, row)
     row.toggle:SetSize(12, 14)
@@ -736,9 +786,12 @@ function ns.BuildTreePage(page, width)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(14, 14)
     row.saving = W.Text(row, nil, "RIGHT"); row.saving:SetPoint("RIGHT", 0, 0); row.saving:SetWidth(68)
-    row.choice = W.FlatButton(row, "", 44, 16, "chipOff")
-    row.choice:SetPoint("RIGHT", row.saving, "LEFT", -4, 0)
-    row.need = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.need:SetPoint("RIGHT", row.choice, "LEFT", -4, 0); row.need:SetWidth(30)
+    -- Buy | Make toggle: both choices visible, the current one lit
+    row.make = W.FlatButton(row, "Make", 42, 16, "chipOff")
+    row.make:SetPoint("RIGHT", row.saving, "LEFT", -6, 0)
+    row.buy = W.FlatButton(row, "Buy", 36, 16, "chipOff")
+    row.buy:SetPoint("RIGHT", row.make, "LEFT", 1, 0)
+    row.need = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.need:SetPoint("RIGHT", row.buy, "LEFT", -6, 0); row.need:SetWidth(30)
     row.name = W.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
     row.name:SetPoint("RIGHT", row.need, "LEFT", -4, 0)
@@ -758,20 +811,29 @@ function ns.BuildTreePage(page, width)
     if n.choice == "buy" and not n.isRoot then row.name:SetTextColor(0.78, 0.76, 0.7) else row.name:SetTextColor(1, 1, 1) end
     row.need:SetText("×" .. n.qty)
 
-    local flippable = not n.isRoot and n.canMake and n.canBuy
-    local label = (n.isRoot or n.choice == "make") and "Make" or "Buy"
-    if n.overridden then label = label .. "*" end
-    W.StyleButton(row.choice, (n.isRoot or n.choice == "make") and "chipOn" or "chipOff")
-    row.choice:SetText(label)
-    row.choice:SetEnabled(flippable and true or false)
-    row.choice:SetScript("OnClick", function()
-      local entry = selectedEntry()
-      if not entry or not flippable then return end
-      local new = n.choice == "make" and "buy" or "make"
-      ns.SetOverride(entry.plan.id, n.itemID, new ~= n.auto and new or nil)
-    end)
-    W.Tip(row.choice, label == "Make" and "Making this" or "Buying this",
-      flippable and "Click to switch. * means you chose it." or (n.isRoot and "What you're making." or "Can only be bought."))
+    local function seg(b, choice, possible)
+      local on = n.choice == choice
+      W.StyleButton(b, on and "chipOn" or "chipOff")
+      b:SetText((choice == "make" and "Make" or "Buy") .. ((on and n.overridden) and "*" or ""))
+      b:SetEnabled((on or possible) and true or false)
+      b:SetScript("OnClick", function()
+        local entry = selectedEntry()
+        if not entry or on or not possible then return end
+        ns.SetOverride(entry.plan.id, n.itemID, choice ~= n.auto and choice or nil)
+      end)
+      local tip
+      if on then tip = (choice == "make" and "Making this." or "Buying this.") .. (n.overridden and " * means you chose it." or "")
+      elseif possible then tip = "Click to " .. choice .. " it instead."
+      else tip = choice == "make" and "No character of yours knows a recipe for it." or "Not on the Auction House or a vendor." end
+      W.Tip(b, choice == "make" and "Make" or "Buy", tip)
+    end
+    if n.isRoot then
+      row.buy:Hide(); row.make:Hide()
+    else
+      row.buy:Show(); row.make:Show()
+      seg(row.buy, "buy", n.canBuy)
+      seg(row.make, "make", n.canMake)
+    end
 
     if n.isRoot then
       row.saving:SetText(n.profit and ns.SignedMoney(n.profit) or "")

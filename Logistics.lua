@@ -106,14 +106,14 @@ local function freeBagSlot(exclude, itemID)
 end
 
 local grabbing = false
-function ns.GrabFromBank()
+function ns.GrabFromBank(quiet)
   if grabbing then return end
-  if not ns.BankIsOpen() then ns.Print("open your bank first.") return end
+  if not ns.BankIsOpen() then if not quiet then ns.Print("open your bank first.") end return end
   if InCombatLockdown() then return end
   ns.Recalc()
   local want = {}
   for id, n in pairs(ns.model.alloc.grab) do want[id] = n end
-  if not next(want) then ns.Print("nothing to take from the bank.") return end
+  if not next(want) then if not quiet then ns.Print("nothing to take from the bank.") end return end
 
   -- one move per tick: pick a bank stack (or split part of it) and drop it in an empty bag slot
   local moves = {}
@@ -125,7 +125,7 @@ function ns.GrabFromBank()
       want[id] = need - n
     end
   end)
-  if #moves == 0 then ns.Print("those items aren't in the bank any more.") return end
+  if #moves == 0 then if not quiet then ns.Print("those items aren't in the bank any more.") end return end
 
   grabbing = true
   local i, moved, reserved, last = 1, 0, {}, nil
@@ -199,6 +199,14 @@ function ns.BuyFromVendor(quiet)
     ns.Print("this vendor sells nothing on your shopping list.")
   end
 end
+
+-- Opening the bank: auto-grab when that option is on (after Inventory.lua has read it).
+ns.On("BANKFRAME_OPENED", function()
+  if not ns.settings.bankAutoGrab then return end
+  C_Timer.After(0.5, function()
+    if ns.BankIsOpen() and not InCombatLockdown() then ns.GrabFromBank(true) end
+  end)
+end)
 
 ns.On("MERCHANT_SHOW", function()
   C_Timer.After(0.3, function()
