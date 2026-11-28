@@ -26,9 +26,23 @@ local function craftableNow(step, bags)
   return math.max(0, n)
 end
 
+-- What the errands cover: one plan's ID, or nil for all plans (the default). The trees are built
+-- for every plan either way; allocation, shopping, the queue and the totals follow the scope.
+local scope
+function ns.Scope() return scope end
+function ns.SetScope(id)
+  scope = id
+  ns.Recalc()
+end
+
 function ns.Recalc()
   local ctx = ns.PlannerContext()
   local model = { plans = {}, alloc = Planner.NewAllocation(), wanted = {} }
+  local found = false
+  for _, plan in ipairs(ns.char.plans) do if plan.id == scope then found = true end end
+  if not found then scope = nil end
+  model.scope = scope
+  local function inScope(entry) return scope == nil or entry.plan.id == scope end
 
   for _, plan in ipairs(ns.char.plans) do
     local ok, root = pcall(Planner.BuildTree, ctx, plan)
@@ -40,7 +54,7 @@ function ns.Recalc()
   local pool = ns.BuildPool(model.wanted)
   local opts = { useBank = ns.settings.useBank, useAlts = ns.settings.useAltInventory }
   for _, entry in ipairs(model.plans) do
-    if entry.root then Planner.Allocate(entry.root, entry.plan, pool, opts, model.alloc) end
+    if entry.root and inScope(entry) then Planner.Allocate(entry.root, entry.plan, pool, opts, model.alloc) end
   end
 
   local bags = ns.BagCounts()
@@ -67,7 +81,7 @@ function ns.Recalc()
 
   local cost, revenue, complete = 0, 0, true
   for _, entry in ipairs(model.plans) do
-    local r = entry.root
+    local r = inScope(entry) and entry.root
     if r then
       if r.cost and r.revenue then cost, revenue = cost + r.cost, revenue + r.revenue else complete = false end
     end
@@ -115,9 +129,19 @@ function ns.PlanTools(model, bags)
   end
 end
 
--- Debounced recalculation.
-local pending = false
+-- Debounced recalculation. While items are moving (Take from mail, Grab from bank) an item can
+-- be briefly in neither place or both, so recalculation holds until the moves are done.
+local pending, held, dirty = false, 0, false
+function ns.HoldRecalc(on)
+  held = math.max(0, held + (on and 1 or -1))
+  if held == 0 and dirty then
+    dirty = false
+    C_Timer.After(0.6, ns.Invalidate) -- let the last bag update land
+  end
+end
+
 function ns.Invalidate()
+  if held > 0 then dirty = true return end
   if pending then return end
   pending = true
   C_Timer.After(0.15, function()

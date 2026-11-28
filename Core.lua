@@ -22,12 +22,14 @@ local DEFAULTS = {
     autoOpen = true,         -- open with the profession window / AH when you have plans
     useSkillUp = true,       -- fill missing recipes from SkillUpForever when installed
     quoteMaxAge = 600,       -- seconds a live quote is trusted
+    minimapButton = true,    -- show the minimap button (LibDBIcon)
   },
   recipes = {},      -- [recipeID] = { name, output, yield, reagents={{id,qty}}, prof, profName, icon, src, seen }
   professions = {},  -- [profKey] = { name, skillLineID, spell }
   characters = {},   -- [charKey] = { name, recipes = { [recipeID] = true }, profs = { [profKey] = true }, seen }
   vendor = {},       -- [itemID] = { price, t }
   window = {},       -- position
+  minimap = { minimapPos = 225 }, -- LibDBIcon's record: { minimapPos (degrees), hide }
 }
 
 -- Per character: plans and craft bookkeeping.
@@ -157,6 +159,8 @@ local HELP = {
   "/sub quote - live-quote the shopping list (AH open)",
   "/sub grab - move planned materials from the bank to your bags (bank open)",
   "/sub options - settings",
+  "/sub minimap - show or hide the minimap button",
+  "/sub read - open and read each profession Subassembly hasn't seen yet",
   "/sub status - what Subassembly can see (price source, recipes, crafting mode)",
   "/sub ui - where the profession window and Subassembly's buttons are",
 }
@@ -185,6 +189,12 @@ SlashCmdList.SUBASSEMBLY = function(msg)
     ns.GrabFromBank()
   elseif cmd == "options" or cmd == "config" then
     ns.OpenOptions()
+  elseif cmd == "read" then
+    ns.ReadProfessions()
+  elseif cmd == "minimap" then
+    if not ns.HasMinimapButton() then ns.Print("the minimap button library didn't load.") return end
+    ns.SetMinimapButtonShown(not ns.settings.minimapButton)
+    ns.Print("minimap button " .. (ns.settings.minimapButton and "shown." or "hidden. /sub minimap brings it back."))
   elseif cmd == "status" then
     for _, line in ipairs(ns.StatusLines()) do ns.Print(line) end
   elseif cmd == "ui" then
@@ -195,8 +205,8 @@ SlashCmdList.SUBASSEMBLY = function(msg)
 end
 
 -- Addon compartment (minimap addon menu)
-function Subassembly_OnAddonCompartmentClick()
-  ns.ToggleWindow()
+function Subassembly_OnAddonCompartmentClick(_, button)
+  if button == "RightButton" then ns.OpenOptions() else ns.ToggleWindow() end
 end
 
 -- Key binding labels (Bindings.xml)

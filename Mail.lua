@@ -215,13 +215,15 @@ function ns.TakeFromMail(quiet)
   if not next(want) then if not quiet then ns.Print("nothing planned is in the mail.") end return end
 
   taking = true
+  ns.HoldRecalc(true)
   local took, tries = 0, 0
   local function finish(msg)
     taking = false
+    ns.HoldRecalc(false)
     if took > 0 or not quiet then
       ns.Print(msg or ("took %d item%s from the mail."):format(took, took == 1 and "" or "s"))
     end
-    ns.Invalidate()
+    C_Timer.After(0.6, ns.Invalidate) -- after the last bag update
   end
   local function step()
     if not mailOpen then return finish() end

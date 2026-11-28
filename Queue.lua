@@ -27,6 +27,13 @@ function ns.NextAction()
   local model = ns.model
   if not model or #model.steps == 0 then return { kind = "done", reason = "Nothing queued." } end
   if InCombatLockdown() then return { kind = "wait", reason = "In combat." } end
+  -- A batch we started stays "crafting" between its casts, so the card doesn't flicker.
+  local b = ns.batch
+  if b then
+    return { kind = "busy", step = b.step, batch = b,
+      reason = ("Crafting %d of %d × %s. Press again when the batch finishes."):format(
+        math.min(b.done + 1, b.total), b.total, b.name) }
+  end
   if UnitCastingInfo and UnitCastingInfo("player") then return { kind = "wait", reason = "Crafting..." } end
 
   -- Anything ready in the open profession first, so we don't switch windows needlessly.
@@ -75,7 +82,10 @@ local function craft(step, n)
   end
   started[step.recipeID] = true
   ns.lastCraft = { recipeID = step.recipeID, n = n, t = GetTime() }
+  ns.batch = { recipeID = step.recipeID, step = step, name = step.recipe.name or "?", total = n, done = 0,
+    t = GetTime() }
   C.CraftRecipe(step.recipeID, n)
+  ns.Fire("SUB_BATCH_CHANGED")
   return true
 end
 
@@ -214,12 +224,16 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
     end)
   end
   if started[spellID] then
+    local b = ns.batch
+    if b and b.recipeID == spellID then b.done, b.t = b.done + 1, GetTime() end
     local remaining = C and C.GetRemainingRecasts and ns.plain(C.GetRemainingRecasts()) or 0
-    if remaining == 0 then
+    if remaining == 0 or (b and b.done >= b.total) then
       started[spellID] = nil
+      ns.batch = nil
       ns.Invalidate()
       ns.Fire("SUB_BATCH_DONE", spellID)
     end
+    ns.Fire("SUB_BATCH_CHANGED")
   end
 end)
 
@@ -227,9 +241,27 @@ local function stopBatch(unit, _, spellID)
   spellID = ns.plain(spellID)
   if unit == "player" and spellID and started[spellID] then
     started[spellID] = nil
+    ns.batch = nil
     ns.Invalidate()
+    ns.Fire("SUB_BATCH_CHANGED")
   end
 end
+-- Safety net: a batch that stopped without telling us (no cast for a while) ends.
+local function watchBatch()
+  local b = ns.batch
+  if b and GetTime() - b.t > 6 and not (UnitCastingInfo and UnitCastingInfo("player")) then
+    started[b.recipeID] = nil
+    ns.batch = nil
+    ns.Invalidate()
+    ns.Fire("SUB_BATCH_CHANGED")
+  end
+  C_Timer.After(2, watchBatch)
+end
+ns.On("SUB_LOGIN", function() C_Timer.After(2, watchBatch) end)
+ns.On("UNIT_SPELLCAST_START", function(unit, _, spellID)
+  local b = ns.batch
+  if unit == "player" and b and ns.plain(spellID) == b.recipeID then b.t = GetTime() end
+end)
 ns.On("UNIT_SPELLCAST_INTERRUPTED", stopBatch)
 ns.On("UNIT_SPELLCAST_FAILED", stopBatch)
 

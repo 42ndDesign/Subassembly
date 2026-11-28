@@ -53,23 +53,29 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Selected plan
 -- ---------------------------------------------------------------------------------------------
-local selectedPlan
+-- The picker sets the model's scope: one plan, or All plans (nil, the default).
 local collapsed = {} -- [planID .. ":" .. path] = true
 
+-- The one selected plan's entry; nil when All plans is selected.
 local function selectedEntry()
-  local m = ns.model
-  if not m then return end
+  local m, id = ns.model, ns.Scope()
+  if not m or not id then return end
   for _, e in ipairs(m.plans) do
-    if e.plan.id == selectedPlan then return e end
+    if e.plan.id == id then return e end
   end
-  local first = m.plans[1]
-  if first then selectedPlan = first.plan.id end
-  return first
 end
 
+-- The entries in scope: the selected plan, or every plan.
+local function scopedEntries()
+  local m = ns.model
+  if not m then return {} end
+  local one = selectedEntry()
+  return one and { one } or m.plans
+end
+
+-- id = a plan's ID, or nil for All plans.
 function ns.SelectPlan(id)
-  selectedPlan = id
-  ns.RefreshWindow()
+  ns.SetScope(id)
 end
 
 -- ---------------------------------------------------------------------------------------------
@@ -99,6 +105,17 @@ end
 -- action = { text, fn, enabled }, secondary = { text, fn, tip } }.
 function ns.NextCard()
   local m = ns.model
+  local unread = ns.UnreadProfessions()
+  if (not m or #m.plans == 0) and #unread > 0 then
+    local names = {}
+    for _, p in ipairs(unread) do names[#names + 1] = p.name end
+    return { label = "NEXT · SETUP", headline = #unread == 1 and ("Read your " .. unread[1].name .. " recipes")
+        or ("Read " .. #unread .. " professions"),
+      reason = "Subassembly only sees a profession's recipes once its window has opened. This opens "
+        .. table.concat(names, ", ") .. " and closes " .. (#unread == 1 and "it" or "each") .. " again.",
+      action = { text = ns.IsReadingProfessions() and "Reading…" or (#unread == 1 and ("Read " .. unread[1].name) or "Read them"),
+        enabled = not ns.IsReadingProfessions(), fn = function() ns.ReadProfessions() end } }
+  end
   if not m or #m.plans == 0 then
     return { label = "NEXT", headline = "Nothing planned",
       reason = "Select a recipe in a profession window and press Add to Subassembly.",
@@ -156,6 +173,12 @@ function ns.NextCard()
   elseif action.step and not action.step.mine then
     card.headline = "Waiting on " .. ns.CharName(action.step.crafter)
     card.reason = action.reason
+  elseif action.kind == "busy" then
+    local b = action.batch
+    card.label = ("NEXT · CRAFTING %d OF %d"):format(math.min(b.done + 1, b.total), b.total)
+    card.headline = ("Crafting %d × %s"):format(b.total, b.name)
+    card.reason = b.done > 0 and (b.done .. " made so far. Craft Next works again when the batch finishes.")
+      or "Craft Next works again when the batch finishes."
   elseif action.reason == "In combat." or action.reason == "Crafting..." then
     card.headline = action.reason == "In combat." and "In combat" or "Crafting…"
     card.reason = action.reason == "In combat." and "Craft Next works again after combat." or "Press again when this batch finishes."
@@ -196,6 +219,7 @@ local function craftLabel()
   local action = ns.NextAction()
   if action.kind == "craft" then return ("Craft %d × %s"):format(action.n, action.step.recipe.name or "?") end
   if action.kind == "open" then return "Open " .. action.step.prof end
+  if action.kind == "busy" then return ("Crafting %d of %d…"):format(math.min(action.batch.done + 1, action.batch.total), action.batch.total) end
   return "Craft Next"
 end
 
@@ -217,7 +241,7 @@ end
 local function refreshCard()
   local card = frame.card
   local c = ns.NextCard()
-  card.label:SetText(c.label)
+  card.label:SetText(c.label .. ((ns.Scope() and #ns.model.plans > 1) and " · THIS PLAN ONLY" or ""))
   card.headline:SetText(c.headline)
   card.reason:SetText(c.reason or "")
   card.action:Hide(); card.secondary:Hide()
@@ -251,29 +275,50 @@ local function refreshHeader()
   local m = ns.model
   local e = selectedEntry()
   local sel, tiles = frame.selector, frame.tiles
-  if not e then
+  if not m or #m.plans == 0 then
     sel.icon:SetTexture(134400) -- question mark
     sel.name:SetText("No plans yet")
     sel.sub:SetText("Add one from a profession window")
-    frame.qty:SetText("")
-    for _, t in ipairs(tiles) do t.value:SetText("|cff888888-|r") end
+    frame.qty:SetText(""); frame.qty:Hide(); frame.qtyX:Hide()
+    for _, t in ipairs(tiles) do t.value:SetText("|cff888888-|r"); if t.sub then t.sub:SetText("") end end
     return
   end
-  local plan = e.plan
-  sel.icon:SetTexture(ns.ItemIcon(plan.itemID))
-  sel.name:SetText(ns.ItemName(plan.itemID))
-  local others = #m.plans - 1
-  sel.sub:SetText(("%d of %d made%s"):format(plan.made or 0, plan.qty,
-    others > 0 and (" · " .. plural(others, "more plan")) or ""))
-  if not frame.qty:HasFocus() then frame.qty:SetText(plan.qty) end
-  local r = e.root
-  tiles[1].value:SetText(r and r.cost and ns.Money(r.cost) or "|cff888888-|r")
-  tiles[2].value:SetText(r and r.revenue and ns.Money(r.revenue) or "|cff888888-|r")
-  if r and r.profit then
-    tiles[3].value:SetText(ns.SignedMoney(r.profit))
-    tiles[3].sub:SetText(r.margin and (math.floor(r.margin * 100 + 0.5) .. "% margin") or "")
+  local cost, revenue, profit, open = 0, 0, 0, 0
+  for _, entry in ipairs(scopedEntries()) do
+    local r = entry.root
+    if r then
+      open = open + 1
+      if r.cost and cost then cost = cost + r.cost else cost = nil end
+      if r.revenue and revenue then revenue = revenue + r.revenue else revenue = nil end
+      if r.profit and profit then profit = profit + r.profit else profit = nil end
+    end
+  end
+  if e then
+    local plan = e.plan
+    sel.icon:SetTexture(ns.ItemIcon(plan.itemID))
+    sel.name:SetText(ns.ItemName(plan.itemID))
+    sel.sub:SetText(("%d of %d made · this plan only"):format(plan.made or 0, plan.qty))
+    frame.qty:Show(); frame.qtyX:Show()
+    if not frame.qty:HasFocus() then frame.qty:SetText(plan.qty) end
   else
-    tiles[3].value:SetText(r and "|cffff8040incomplete|r" or "|cff40ff40made|r")
+    sel.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+    sel.name:SetText("All plans")
+    local done = #m.plans - open
+    sel.sub:SetText(plural(#m.plans, "plan") .. (done > 0 and (" · " .. done .. " finished") or ""))
+    frame.qty:Hide(); frame.qtyX:Hide()
+  end
+  if open == 0 then
+    for _, t in ipairs(tiles) do t.value:SetText("|cff888888-|r") end
+    tiles[3].value:SetText("|cff40ff40made|r"); tiles[3].sub:SetText("")
+    return
+  end
+  tiles[1].value:SetText(cost and ns.Money(cost) or "|cffff8040incomplete|r")
+  tiles[2].value:SetText(revenue and ns.Money(revenue) or "|cffff8040incomplete|r")
+  if profit and cost then
+    tiles[3].value:SetText(ns.SignedMoney(profit))
+    tiles[3].sub:SetText(cost > 0 and (math.floor(profit / cost * 100 + 0.5) .. "% margin") or "")
+  else
+    tiles[3].value:SetText("|cffff8040incomplete|r")
     tiles[3].sub:SetText("")
   end
 end
@@ -281,7 +326,7 @@ end
 local function refreshTabs()
   local m = ns.model
   local counts = {
-    Shopping = m and (#m.shopping + countGrab(m) + countMail(m)) or 0,
+    Shopping = m and (#m.shopping + countGrab(m) + countMail(m) + ns.Count(m.alloc.collect) + ns.Count(m.alloc.incoming)) or 0,
     Queue = m and #m.steps or 0,
   }
   for _, name in ipairs(VIEWS) do
@@ -311,7 +356,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Plan menu (drops down from the picker)
 -- ---------------------------------------------------------------------------------------------
-local MENU_ROWS = 8
+local MENU_ROWS = 9 -- All plans + 8
 
 local function buildMenu()
   local menu = W.Panel(frame, { 0.05, 0.045, 0.035, 0.98 }, W.COLOR.trim)
@@ -340,28 +385,38 @@ local function buildMenu()
   local clear = W.FlatButton(menu, "Clear finished", 106, 20, "quiet")
   local reset = W.FlatButton(menu, "Reset choices", 106, 20, "quiet")
   add:SetScript("OnClick", function()
-    local p = ns.AddSelectedRecipe(ns.CreateBoxQty()); if p then selectedPlan = p.id end
+    ns.AddSelectedRecipe(ns.CreateBoxQty())
   end)
   clear:SetScript("OnClick", ns.ClearFinishedPlans)
   reset:SetScript("OnClick", function()
-    local e = selectedEntry()
-    if e then wipe(e.plan.overrides); ns.Fire("SUB_PLAN_CHANGED") end
+    for _, e in ipairs(scopedEntries()) do wipe(e.plan.overrides) end
+    ns.Fire("SUB_PLAN_CHANGED")
   end)
   W.Tip(add, "+ Selected recipe", "Plan the recipe selected in the profession window, using the quantity in its Create box.")
-  W.Tip(reset, "Reset choices", "Undo your Make/Buy switches for this plan.")
+  W.Tip(reset, "Reset choices", "Undo your Make/Buy switches for the selected plan (or every plan, with All plans selected).")
 
   function menu:Refresh()
     local plans = ns.model and ns.model.plans or {}
-    local shown = math.min(#plans, MENU_ROWS)
+    local scope = ns.Scope()
+    local shown = math.min(#plans + 1, MENU_ROWS)
     for i, row in ipairs(self.rows) do
-      local e = plans[i]
-      if e then
+      local e = plans[i - 1]
+      if i == 1 then
+        row.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+        row.name:SetText("All plans")
+        row.count:SetText(#plans > 0 and tostring(#plans) or "")
+        row.sel:SetShown(scope == nil)
+        row:SetScript("OnClick", function() menu:Hide(); ns.SelectPlan(nil) end)
+        row.remove:Hide()
+        row:Show()
+      elseif e then
+        row.remove:Show()
         local plan = e.plan
         row.icon:SetTexture(ns.ItemIcon(plan.itemID))
         row.name:SetText(ns.ItemName(plan.itemID))
         local done = (plan.made or 0) >= plan.qty
         row.count:SetText(done and "|cff40ff40done|r" or ((plan.made or 0) .. "/" .. plan.qty))
-        row.sel:SetShown(plan.id == selectedPlan)
+        row.sel:SetShown(plan.id == scope)
         row:SetScript("OnClick", function() menu:Hide(); ns.SelectPlan(plan.id) end)
         row.remove:SetScript("OnClick", function() ns.RemovePlan(plan.id) end)
         row:Show()
@@ -406,7 +461,7 @@ local function build()
   -- plan picker + quantity
   local sel = CreateFrame("Button", nil, frame, W.BACKDROP_TEMPLATE)
   W.SetBackdrop(sel, W.COLOR.panel, W.COLOR.dimTrim)
-  sel:SetSize(INNER - 50, 40)
+  sel:SetSize(INNER - 104, 40)
   sel:SetPoint("TOPLEFT", PAD, -30)
   local selHl = sel:CreateTexture(nil, "HIGHLIGHT"); selHl:SetAllPoints(); selHl:SetColorTexture(1, 0.85, 0.4, 0.06)
   sel.icon = sel:CreateTexture(nil, "ARTWORK"); sel.icon:SetSize(30, 30); sel.icon:SetPoint("LEFT", 5, 0)
@@ -422,22 +477,68 @@ local function build()
   sel:SetScript("OnClick", function()
     if frame.menu:IsShown() then frame.menu:Hide() else frame.menu:Refresh(); frame.menu:Show() end
   end)
-  W.Tip(sel, "Plans", "Switch plans, add the selected recipe, clear finished plans or reset your choices.")
+  W.Tip(sel, "Plans", "All plans: the tree shows every plan, and Shopping, the queue and the Next card cover them all. "
+    .. "Pick one plan to see and shop for just that one.")
   frame.selector = sel
 
-  local qty = W.EditBox(frame, 34, true)
-  qty:SetPoint("RIGHT", frame, "TOPRIGHT", -PAD - 2, -50)
+  -- Quantity: [×][-][ n ][+]. Applies by itself: a moment after typing, on clicking away or
+  -- Enter; Escape puts it back. The buttons and the mouse wheel step it (Shift: by 10).
+  local plus = W.FlatButton(frame, "+", 20, 20, "quiet")
+  plus:SetPoint("RIGHT", frame, "TOPRIGHT", -PAD, -50)
+  local qty = W.EditBox(frame, 36, true)
+  qty:SetPoint("RIGHT", plus, "LEFT", -4, 0)
   qty:SetJustifyH("CENTER")
-  qty:SetScript("OnEnterPressed", function(self)
+  local minus = W.FlatButton(frame, "-", 20, 20, "quiet")
+  minus:SetPoint("RIGHT", qty, "LEFT", -8, 0)
+  local x = W.Text(frame, "GameFontDisable", "RIGHT")
+  x:SetPoint("RIGHT", minus, "LEFT", -4, 0)
+  x:SetText("×")
+
+  local function apply(n)
     local e = selectedEntry()
-    if e then ns.SetPlanQty(e.plan.id, tonumber(self:GetText()) or e.plan.qty) end
+    if not e then return end
+    n = tonumber(n)
+    if n and n >= 1 and math.floor(n) ~= e.plan.qty then ns.SetPlanQty(e.plan.id, n) end
+  end
+  local function step(d)
+    local e = selectedEntry()
+    if not e then return end
+    if IsShiftKeyDown and IsShiftKeyDown() then d = d * 10 end
+    local n = math.max(1, (tonumber(qty:GetText()) or e.plan.qty) + d)
+    qty:SetText(n)
+    apply(n)
+  end
+  local typed -- token for the pause-after-typing apply
+  qty:SetScript("OnTextChanged", function(self, userInput)
+    if not userInput then return end
+    local t = {}
+    typed = t
+    C_Timer.After(0.8, function() if typed == t then typed = nil; apply(self:GetText()) end end)
+  end)
+  qty:SetScript("OnEditFocusLost", function(self)
+    typed = nil
+    apply(self:GetText())
+    local e = selectedEntry()
+    if e then self:SetText(e.plan.qty) end -- shows the real value if the entry was invalid
+  end)
+  qty:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  qty:SetScript("OnEscapePressed", function(self)
+    typed = nil
+    local e = selectedEntry()
+    if e then self:SetText(e.plan.qty) end
     self:ClearFocus()
   end)
-  W.Tip(qty, "Quantity", "How many to make. Press Enter to apply.")
-  local x = W.Text(frame, "GameFontDisable", "RIGHT")
-  x:SetPoint("RIGHT", qty, "LEFT", -6, 0)
-  x:SetText("×")
-  frame.qty = qty
+  qty:EnableMouseWheel(true)
+  qty:SetScript("OnMouseWheel", function(_, delta) step(delta > 0 and 1 or -1) end)
+  minus:SetScript("OnClick", function() step(-1) end)
+  plus:SetScript("OnClick", function() step(1) end)
+  W.Tip(qty, "Quantity", "How many to make. Type a number, or use - / + or the mouse wheel (Shift: 10 at a time).")
+  W.Tip(minus, "One fewer", "Shift-click: 10 fewer.")
+  W.Tip(plus, "One more", "Shift-click: 10 more.")
+  -- the steppers come and go with the box (it's hidden with All plans selected)
+  qty:HookScript("OnShow", function() minus:Show(); plus:Show() end)
+  qty:HookScript("OnHide", function() minus:Hide(); plus:Hide() end)
+  frame.qty, frame.qtyX = qty, x
 
   -- tiles
   frame.tiles = {}
@@ -553,6 +654,9 @@ function ns.ToggleWindow()
 end
 
 ns.On("SUB_MODEL_UPDATED", ns.RefreshWindow)
+ns.On("SUB_BATCH_CHANGED", ns.RefreshWindow)
+ns.On("SUB_READ_DONE", ns.RefreshWindow)
+ns.On("SUB_SCAN_DONE", function() C_Timer.After(0, ns.RefreshWindow) end)
 ns.On("SUB_ITEM_LOADED", ns.RefreshWindow)
 ns.On("UNIT_SPELLCAST_STOP", function(unit) if unit == "player" then ns.RefreshWindow() end end)
 for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MAIL_SHOW", "MAIL_CLOSED",
@@ -621,7 +725,6 @@ function ns.AddSelectedRecipe(qty)
   if not output then ns.Print("open a profession window and select a recipe that makes an item.") return end
   local plan = ns.AddPlan(output, qty or 1)
   if plan then
-    selectedPlan = plan.id
     ns.Print(("planned %d x %s."):format(qty or 1, ns.ItemName(output)))
   end
   return plan
@@ -730,7 +833,7 @@ local function flatten(entry)
   local rows = {}
   local function visit(node, path)
     local key = entry.plan.id .. ":" .. path
-    rows[#rows + 1] = { node = node, key = key }
+    rows[#rows + 1] = { node = node, key = key, entry = entry }
     if (node.choice == "make" or node.isRoot) and #node.children > 0 and not collapsed[key] then
       for i, child in ipairs(node.children) do visit(child, path .. "." .. i) end
     end
@@ -817,7 +920,7 @@ function ns.BuildTreePage(page, width)
       b:SetText((choice == "make" and "Make" or "Buy") .. ((on and n.overridden) and "*" or ""))
       b:SetEnabled((on or possible) and true or false)
       b:SetScript("OnClick", function()
-        local entry = selectedEntry()
+        local entry = item.entry
         if not entry or on or not possible then return end
         ns.SetOverride(entry.plan.id, n.itemID, choice ~= n.auto and choice or nil)
       end)
@@ -850,18 +953,22 @@ function ns.BuildTreePage(page, width)
   empty:SetWordWrap(true)
 
   function page:Refresh()
-    local e = selectedEntry()
-    if not e then
+    local entries = scopedEntries()
+    if #entries == 0 then
       tree:SetData({})
       empty:SetText("Subassembly plans recipes your characters know. Open each profession window once so it can read them.")
       return
     end
-    if not e.root then
+    local rows = {}
+    for _, e in ipairs(entries) do
+      for _, r in ipairs(flatten(e)) do rows[#rows + 1] = r end
+    end
+    if #rows == 0 then
       tree:SetData({})
-      empty:SetText("All " .. e.plan.qty .. " made.")
+      empty:SetText(#entries == 1 and ("All " .. entries[1].plan.qty .. " made.") or "Everything planned is made.")
       return
     end
     empty:SetText("")
-    tree:SetData(flatten(e))
+    tree:SetData(rows)
   end
 end

@@ -15,6 +15,7 @@ local CHECKS = {
   { "autoQuote", "Live-quote the shopping list when the AH opens", "Walks the real listings for each item and quantity." },
   { "autoOpen", "Open with the profession window, Auction House, bank and mailbox", "Only when you have plans (at the bank or mailbox: only when a plan needs something there)." },
   { "dock", "Dock beside the profession window and Auction House", "Off: the window stays where you drag it." },
+  { "minimapButton", "Show the minimap button", "Click it to open the planner, right-click for options. Drag it around the minimap. Button collectors and broker bars (Titan Panel, Bazooka...) pick it up too." },
 }
 
 local function build()
@@ -37,6 +38,7 @@ local function build()
       if c[1] == "useSkillUp" and ns.settings.useSkillUp then ns.ImportSkillUp() end
       ns.Fire("SUB_SETTINGS_CHANGED")
       if c[1] == "dock" then ns.Dock() end
+      if c[1] == "minimapButton" then ns.SetMinimapButtonShown(ns.settings.minimapButton) end
     end)
     boxes[c[1]] = box
     y = y - 28

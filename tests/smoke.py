@@ -29,8 +29,11 @@ local function newFrame(kind, name, parent)
   if name then _G[name] = f end
   return f
 end
-function Frame:CreateFontString() return newFrame("FontString") end
-function Frame:CreateTexture() return newFrame("Texture") end
+function Frame:CreateFontString() return newFrame("FontString", nil, self) end
+function Frame:CreateTexture() return newFrame("Texture", nil, self) end
+function Frame:GetParent() return self._parent end
+function Frame:CreateAnimationGroup() return newFrame("AnimationGroup") end
+function Frame:CreateAnimation() return newFrame("Animation") end
 function Frame:SetScript(k, fn) self._scripts[k] = fn end
 function Frame:GetScript(k) return self._scripts[k] end
 function Frame:HookScript(k, fn) self._hooks[k] = self._hooks[k] or {}; table.insert(self._hooks[k], fn) end
@@ -112,6 +115,9 @@ ClearCursor = function() end
 GameTooltip = newFrame("GameTooltip")
 GameTooltip_Hide = function() end
 UIParent = newFrame("Frame", "UIParent")
+Minimap = newFrame("Frame", "Minimap")
+function Minimap:GetWidth() return 140 end
+function Minimap:GetHeight() return 140 end
 FauxScrollFrame_Update = function() end
 FauxScrollFrame_GetOffset = function() return 0 end
 FauxScrollFrame_OnVerticalScroll = function() end
@@ -188,7 +194,7 @@ C_TradeSkillUI = {
   end,
   IsDataSourceChanging = function() return false end,
   CraftRecipe = function(id, n) table.insert(crafted, { id, n }) end,
-  GetRemainingRecasts = function() return 0 end,
+  GetRemainingRecasts = function() return REMAINING or 0 end,
   OpenTradeSkill = function() end,
   GetRecipeRequirements = function(id) return REQS[id] end,
 }
@@ -222,7 +228,15 @@ lua.execute(MOCK)
 lua.execute("NS = {}")
 loader = lua.eval("function(src, name) local f = assert(load(src, name)); return f('Subassembly', NS) end")
 toc = (ROOT / "Subassembly.toc").read_text()
-files = [l.strip() for l in toc.splitlines() if l.strip().endswith(".lua")]
+files = []
+for l in toc.splitlines():
+    l = l.strip().replace("\\", "/")
+    if l.endswith(".lua"):
+        files.append(l)
+    elif l.endswith(".xml"):  # library embeds: <Script file="..."/> relative to the xml
+        base = (ROOT / l).parent
+        for f in re.findall(r'<Script file="([^"]+)"', (ROOT / l).read_text()):
+            files.append(str((base / f.replace("\\", "/")).relative_to(ROOT)))
 for name in files:
     loader((ROOT / name).read_text(), "@" + name)
 print("loaded", len(files), "files")
@@ -327,6 +341,11 @@ check("card: craft headline", str(L("NS.NextCard().headline")).startswith("Craft
 check("card: Craft Next is the card's button", L("NS.NextCard().craft") == True)
 L("function() SubassemblyCraftButton:Click('LeftButton', true) end")()
 check("CraftRecipe called", L("#crafted") == 1, L("#crafted"))
+check("during the batch the card stays on Crafting", L("NS.NextAction().kind") == "busy" and str(L("NS.NextCard().label")).startswith("NEXT · CRAFTING 1 OF"), L("NS.NextCard().label"))
+L("function() REMAINING = 2; FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', nil, crafted[1][1]) end")()
+check("between casts it's still crafting, one made", L("NS.NextAction().kind") == "busy" and L("NS.batch.done") == 1)
+L("function() REMAINING = 0; FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', nil, crafted[1][1]); FlushTimers() end")()
+check("batch ends with its last cast", L("NS.batch") is None and L("NS.NextAction().kind") != "busy")
 
 print("Profession switch")
 L("""function()
@@ -448,6 +467,11 @@ L("function() FireEvent('MAIL_CLOSED'); FlushTimers() end")()
 check("closing the mailbox closes the window", not L("SubassemblyFrame:IsShown()"))
 L("function() NS.settings.mailAutoTake = false; INBOX = {}; MailFrame = nil end")()
 
+L("function() HOLDM = NS.model; NS.HoldRecalc(true); FireEvent('MAIL_INBOX_UPDATE'); FireEvent('BAG_UPDATE_DELAYED'); FlushTimers() end")()
+check("no recalculation while items are moving", L("NS.model == HOLDM"))
+L("function() NS.HoldRecalc(false); FlushTimers() end")()
+check("recalculates once they've moved", L("NS.model ~= HOLDM"))
+
 print("Bank auto-grab")
 L("""function()
   NS.settings.bankAutoGrab = true
@@ -458,9 +482,90 @@ L("""function()
 end""")()
 check("auto-grab runs when the bank opens", any("from the bank" in l for l in list(L("printed").values())[-2:]))
 
+print("All plans vs one plan")
+L("""function()
+  NS.char.plans = {}; BAGS[0] = {}; BAGS[-1] = {}
+  NS.SelectPlan(nil)
+  REMOTE = NS.AddPlan(7506, 1); BOLTS = NS.AddPlan(4375, 3)
+  NS.Recalc(); SubassemblyFrame:Show(); NS.SelectTab("Tree"); NS.RefreshWindow()
+end""")()
+check("defaults to All plans", L("NS.Scope()") is None)
+check("header says All plans", L("SubassemblyFrame.selector.name:GetText()") == "All plans", L("SubassemblyFrame.selector.name:GetText()"))
+roots = L("(function() local n = 0 for _, e in ipairs(NS.model.plans) do if e.root then n = n + 1 end end return n end)()")
+check("both plans have trees", roots == 2, roots)
+allGizmoSteps = L("(function() for _, s in ipairs(NS.model.steps) do if s.recipe.output == 4375 then return s.crafts end end end)()")
+check("queue covers both plans (1 gizmo for the remote + 3)", allGizmoSteps == 4, allGizmoSteps)
+allBuy = L("NS.model.buyTotal")
+L("function() NS.SelectPlan(BOLTS.id); NS.RefreshWindow() end")()
+oneGizmo = L("(function() for _, s in ipairs(NS.model.steps) do if s.recipe.output == 4375 then return s.crafts end end end)()")
+check("one plan selected: queue covers only it", oneGizmo == 3, oneGizmo)
+check("one plan selected: no remote step", not L("(function() for _, s in ipairs(NS.model.steps) do if s.recipe.output == 7506 then return true end end end)()"))
+check("one plan selected: shopping is smaller", L("NS.model.buyTotal") < allBuy, (L("NS.model.buyTotal"), allBuy))
+check("card says this plan only", "THIS PLAN ONLY" in str(L("SubassemblyFrame.card.label:GetText()")), L("SubassemblyFrame.card.label:GetText()"))
+L("""function()
+  local q = SubassemblyFrame.qty
+  q.HasFocus = function() return true end -- typing: the box has focus
+  q:SetText("5"); q._scripts.OnTextChanged(q, true); FlushTimers()
+  q.HasFocus = nil
+end""")()
+check("typing a quantity applies it after a pause", L("BOLTS.qty") == 5, L("BOLTS.qty"))
+L("function() RunScript_(SubassemblyFrame.qty, 'OnMouseWheel', 1); FlushTimers() end")()
+check("mouse wheel up steps it", L("BOLTS.qty") == 6, L("BOLTS.qty"))
+L("""function()
+  local q = SubassemblyFrame.qty
+  q:SetText("0"); q._scripts.OnEditFocusLost(q); FlushTimers()
+end""")()
+check("an invalid entry reverts on clicking away", L("BOLTS.qty") == 6 and L("SubassemblyFrame.qty:GetText()") == 6, (L("BOLTS.qty"), L("SubassemblyFrame.qty:GetText()")))
+L("""function()
+  local q = SubassemblyFrame.qty
+  q.HasFocus = function() return true end
+  q:SetText("9"); q._scripts.OnTextChanged(q, true); q._scripts.OnEscapePressed(q); q.HasFocus = nil; FlushTimers()
+end""")()
+check("Escape puts it back", L("BOLTS.qty") == 6, L("BOLTS.qty"))
+L("function() NS.RemovePlan(BOLTS.id); NS.Recalc() end")()
+check("removing the selected plan goes back to All", L("NS.Scope()") is None)
+L("function() NS.char.plans = {}; NS.Recalc() end")()
+
+print("Minimap button")
+check("broker launcher registered", L("LibStub('LibDataBroker-1.1'):GetDataObjectByName('Subassembly') ~= nil"))
+check("LibDBIcon button registered", L("LibStub('LibDBIcon-1.0'):IsRegistered('Subassembly')"))
+L("function() NS.SetMinimapButtonShown(false) end")()
+check("hiding it is remembered", L("NS.db.minimap.hide == true and NS.settings.minimapButton == false"))
+L("function() NS.SetMinimapButtonShown(true) end")()
+check("showing it again", L("NS.db.minimap.hide == false and LibStub('LibDBIcon-1.0'):GetMinimapButton('Subassembly'):IsShown()"))
+L("function() WIN = SubassemblyFrame:IsShown(); LibStub('LibDataBroker-1.1'):GetDataObjectByName('Subassembly').OnClick(nil, 'LeftButton') end")()
+check("click toggles the planner", L("SubassemblyFrame:IsShown() ~= WIN"))
+
+print("Reading unread professions")
+L("""function()
+  RECIPES.Cooking = { [2538] = { name = "Charred Wolf Meat", out = 2679, r = { {2672, 1} } } }
+  ITEMS[2679] = "Charred Wolf Meat"; ITEMS[2672] = "Stringy Wolf Meat"
+  GetProfessions = function() return 1, nil, nil, nil, 2, nil end
+  GetProfessionInfo = function(i)
+    if i == 1 then return "Engineering", 1, 100, 300, 0, 0, 202 end
+    if i == 2 then return "Cooking", 1, 50, 75, 0, 0, 185 end
+  end
+  OPENED = {}
+  C_TradeSkillUI.OpenTradeSkill = function(id)
+    table.insert(OPENED, id); OPEN_PROF = "Cooking"; ProfessionsFrame:Show(); FireEvent('TRADE_SKILL_SHOW')
+  end
+  C_TradeSkillUI.CloseTradeSkill = function() ProfessionsFrame:Hide(); FireEvent('TRADE_SKILL_CLOSE') end
+  NS.char.plans = {}; NS.Recalc()
+end""")()
+unread = L("(function() local t = {} for _, p in ipairs(NS.UnreadProfessions()) do t[#t+1] = p.name end return table.concat(t, ',') end)()")
+check("Cooking is known but unread; gathering skills aren't listed", unread == "Cooking", unread)
+check("card offers to read it", L("NS.NextCard().headline") == "Read your Cooking recipes", L("NS.NextCard().headline"))
+L("function() NS.NextCard().action.fn(); FlushTimers() end")()
+check("opened Cooking by its skill line", L("OPENED[1]") == 185, L("OPENED[1]"))
+check("read its recipes", L("NS.db.recipes[2538] ~= nil"))
+check("closed the window again", not L("ProfessionsFrame:IsShown()"))
+check("nothing left unread", L("#NS.UnreadProfessions()") == 0)
+check("card back to normal", L("NS.NextCard().headline") == "Nothing planned", L("NS.NextCard().headline"))
+L("function() GetProfessions = nil; GetProfessionInfo = nil end")()
+
 print("Leaked globals")
 allowed = {"MerchantFrame", "SubassemblyDB", "SubassemblyCharDB", "SubassemblyFrame", "SubassemblyCraftButton",
-           "SubassemblyWindowCraftButton", "SubassemblyProfessionsButton", "SubassemblyAddRecipeButton", "SLASH_SUBASSEMBLY1", "SLASH_SUBASSEMBLY2",
+           "SubassemblyWindowCraftButton", "LibDBIcon10_Subassembly", "SubassemblyProfessionsButton", "SubassemblyAddRecipeButton", "SLASH_SUBASSEMBLY1", "SLASH_SUBASSEMBLY2",
            "Subassembly_OnAddonCompartmentClick", "Subassembly_Toggle", "BINDING_HEADER_SUBASSEMBLY",
            "BINDING_NAME_CLICK SubassemblyCraftButton:LeftButton", "BINDING_NAME_SUBASSEMBLY_TOGGLE"}
 names = L("function() local t = {} for k in pairs(_G) do if type(k) == 'string' and (k:find('^Sub') or k:find('SUBASSEMBLY') or k:find('Subassembly')) then t[#t+1] = k end end return t end")()

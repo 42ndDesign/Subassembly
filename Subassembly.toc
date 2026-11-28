@@ -6,11 +6,16 @@
 ## IconTexture: Interface\AddOns\Subassembly\media\icon
 ## SavedVariables: SubassemblyDB
 ## SavedVariablesPerCharacter: SubassemblyCharDB
-## OptionalDeps: Auctionator, TradeSkillMaster, Countinghouse, SkillUpForever, ForeverCore, Bagnon, BagBrother, Syndicator
+## OptionalDeps: Auctionator, TradeSkillMaster, Countinghouse, SkillUpForever, ForeverCore, Bagnon, BagBrother, Syndicator, LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0
 ## AddonCompartmentFunc: Subassembly_OnAddonCompartmentClick
 ## X-License: MIT
 ## X-Website: https://github.com/42ndDesign/Subassembly
 ## X-Curse-Project-ID: 1833816
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.xml
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\lib.xml
 
 Core.lua
 Util.lua
@@ -26,3 +31,4 @@ UIWidgets.lua
 UI.lua
 UITabs.lua
 Options.lua
+Minimap.lua

@@ -128,6 +128,7 @@ function ns.GrabFromBank(quiet)
   if #moves == 0 then if not quiet then ns.Print("those items aren't in the bank any more.") end return end
 
   grabbing = true
+  ns.HoldRecalc(true)
   local i, moved, reserved, last = 1, 0, {}, nil
   local function step()
     -- did the previous move land?
@@ -137,9 +138,10 @@ function ns.GrabFromBank(quiet)
     end
     if i > #moves or not ns.BankIsOpen() then
       grabbing = false
+      ns.HoldRecalc(false)
       ClearCursor()
       ns.Print(("took %d stack%s from the bank."):format(moved, moved == 1 and "" or "s"))
-      ns.Invalidate()
+      C_Timer.After(0.6, ns.Invalidate) -- after the last bag update
       return
     end
     local m = moves[i]
@@ -149,8 +151,9 @@ function ns.GrabFromBank(quiet)
     local bag, slot = freeBagSlot(reserved, m.id)
     if not bag then
       grabbing = false
+      ns.HoldRecalc(false)
       ns.Print("your bags are full; the rest stays in the bank.")
-      ns.Invalidate()
+      C_Timer.After(0.6, ns.Invalidate) -- after the last bag update
       return
     end
     ClearCursor()

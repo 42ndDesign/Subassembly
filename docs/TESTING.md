@@ -7,6 +7,10 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] Open **Engineering**, then **Mining** (smelting). `/sub status` lists both professions and a recipe count.
       If it says *filtered list*, clear the profession window's search/filters and reopen.
 
+- [ ] A Subassembly button sits on the minimap edge: click opens/closes the planner, right-click opens Options, drag moves it and it stays put after /reload. Options > "Show the minimap button" off hides it; `/sub minimap` brings it back. With a button collector installed, it's collected.
+
+- [ ] On a character without SkillUpForever who hasn't opened Cooking: chat at login says Cooking isn't read; the Next card (no plans) offers **Read Cooking**; it opens Cooking, reads it and closes it. Opportunities then lists the cooking recipes.
+
 ## 2. Plan
 - [ ] In Engineering, select **Gnomish Universal Remote**, set the Create box to 2, press **Add to Subassembly**. The tree shows Bronze Bar → Smelt Bronze →
       Copper/Tin Bar → ore, Whirring Bronze Gizmo, Flask of Oil, Tigerseye, Malachite.
@@ -15,6 +19,7 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] The Opportunities view lists your Engineering recipes, sorted by profit.
 
 ## 3. Shopping
+- [ ] With two plans: the header says **All plans**, the Tree shows both, and Shopping's total covers both. Pick one plan in the menu: Tree, totals, Shopping, Queue and Search in Auctionator narrow to it, and the Next card says THIS PLAN ONLY.
 - [ ] The window is a narrow panel docked beside the profession window (and beside the AH there), with no overlap.
 - [ ] The Next card names what to do: "Get the materials" before shopping, "Craft N × …" once the materials are in your bags.
 - [ ] Shopping view: Auction House section, bank section (after you've opened the bank once).

@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.0
+
+- **All plans** is the default view. The header totals every plan, the Tree shows each plan's tree one after another, and Shopping, the queue and the Next card cover them all, as before. Pick one plan in the plan menu to see, shop for and craft just that one; the Next card then says "THIS PLAN ONLY". Back to All plans from the top of the menu.
+- Adding a plan no longer switches the view to it.
+- A minimap button: click to open the planner, right-click for options, drag it around the minimap. It's a standard LibDBIcon button, so button collectors gather it and broker bars (Titan Panel, Bazooka, ChocolateBar) can show it instead. Hide it in Options or with `/sub minimap`.
+- Right-clicking Subassembly in the add-on compartment menu opens Options.
+- Professions you haven't opened yet are no longer silently missing. Subassembly knows which crafting professions each character has, and says which it hasn't read: in chat at login, in the Next card before your first plan, and at the top of Opportunities. **Read** (or `/sub read`) opens each one, reads its recipes and closes it again.
+- The quantity box applies by itself: a moment after you type, or when you click away. Enter still works, and Escape undoes the edit. New - / + buttons and the mouse wheel step it (hold Shift for 10).
+- Fixed the Next card flickering between "Crafting…" and "Craft N × …" during a batch. It now says "Crafting 3 of 12" until the batch finishes.
+- Fixed the Shopping count jumping around while taking from the mail or grabbing from the bank. It updates once the items have landed in your bags, and it now counts mailbox rows too.
+
 ## v0.2.0
 
 - The panel is a little wider (420 px) so each part shows a Buy | Make toggle with the current choice lit, instead of one chip.

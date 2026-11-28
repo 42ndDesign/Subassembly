@@ -46,7 +46,7 @@ buying and crafting it.
 
 ## Getting started
 
-1. Open each of your profession windows once so Subassembly can read your recipes.
+1. Open each of your profession windows once so Subassembly can read your recipes, or press **Read** in the planner (`/sub read`) and it opens and reads them for you.
 2. Scan the Auction House with your price addon.
 3. In a profession window, select the recipe, set the Create box to how many you want, and press **Add to Subassembly**.
 4. Switch steps between Make and Buy in the tree, then go shopping and press **Craft Next**.

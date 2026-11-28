@@ -104,7 +104,10 @@ function ns.BuildShoppingPage(page, width)
         data[#data + 1] = { section = "Mail from your alts" }
         for _, g in ipairs(mails) do data[#data + 1] = g end
       end
-      total:SetText(("To buy %s%s"):format(ns.Money(m.buyTotal),
+      local scopeName = m.scope and ns.ItemName((function()
+        for _, e in ipairs(m.plans) do if e.plan.id == m.scope then return e.plan.itemID end end
+      end)()) or ("All " .. #m.plans .. " plans")
+      total:SetText(("%s · to buy %s%s"):format(scopeName, ns.Money(m.buyTotal),
         m.unpriced > 0 and ("  |cffff8040+" .. m.unpriced .. " unpriced|r") or ""))
     end
     if #data == 0 then data[1] = { section = "|cff888888Nothing to get: you have everything.|r" }; total:SetText("") end
@@ -179,6 +182,10 @@ function ns.BuildOpportunitiesPage(page, width)
   local info = W.Text(page, "GameFontDisableSmall")
   info:SetPoint("TOPLEFT", 4, -28)
   info:SetWidth(width - 8)
+  local read = W.FlatButton(page, "Read", 46, 16, "quiet")
+  read:SetPoint("TOPRIGHT", 0, -26)
+  read:SetScript("OnClick", function() ns.ReadProfessions() end)
+  W.Tip(read, "Read professions", "Opens each profession Subassembly hasn't seen yet, reads its recipes and closes it again.")
 
   local rows = {}
   local list = W.List(page, 20, 14, width, function(row)
@@ -199,7 +206,8 @@ function ns.BuildOpportunitiesPage(page, width)
     row.margin:SetText(r.margin and (math.floor(r.margin * 100 + 0.5) .. "%") or "")
     row.plan:SetScript("OnClick", function()
       local plan = ns.AddPlan(r.itemID, math.max(1, math.floor(r.recipe.yield or 1)))
-      if plan then ns.SelectPlan(plan.id) end
+      -- show it alongside the rest (a single-plan view would hide it)
+      if plan and ns.Scope() then ns.SelectPlan(nil) end
       ns.SelectTab("Tree")
     end)
     row:SetScript("OnEnter", function(self)
@@ -227,7 +235,16 @@ function ns.BuildOpportunitiesPage(page, width)
     list:SetData(data)
     local n = 0
     for _, r in ipairs(data) do if r.profit and r.profit > 0 then n = n + 1 end end
-    info:SetText(("%d recipes, %d profitable at today's lowest listings"):format(#data, n))
+    local unread = ns.UnreadProfessions()
+    if #unread > 0 then
+      local names = {}
+      for _, p in ipairs(unread) do names[#names + 1] = p.name end
+      info:SetText("|cffff8040Not read yet: " .. table.concat(names, ", ") .. "|r")
+      read:Show()
+    else
+      info:SetText(("%d recipes, %d profitable at today's lowest listings"):format(#data, n))
+      read:Hide()
+    end
   end
   filter:SetScript("OnTextChanged", function(self) fl:SetShown(self:GetText() == ""); apply() end)
   showAll:SetScript("OnClick", apply)

@@ -24,6 +24,8 @@ from, and [docs/SPEC.md](docs/SPEC.md) for the design.
 | `Queue.lua` | Craft Next secure button, profession opening, progress, diagnostics |
 | `Logistics.lua` | Auctionator shopping list, quotes, bank grab, vendor buying |
 | `UI*.lua`, `Options.lua` | Docked panel (plan picker, Next card, Tree/Shopping/Queue/Opportunities views), options panel |
+| `Minimap.lua` | Minimap button (LibDataBroker launcher shown by LibDBIcon) |
+| `Libs/` | Embedded libraries, unmodified: LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0 |
 
 ## Develop
 
@@ -43,4 +45,4 @@ In-game checklist: [docs/TESTING.md](docs/TESTING.md). Publishing: [docs/PUBLISH
 
 ## License
 
-MIT © 2026 42nd Design LLC
+MIT © 2026 42nd Design LLC. The embedded libraries in `Libs/` keep their own authors and terms: LibStub (public domain), CallbackHandler-1.0 (Ace3, BSD), LibDataBroker-1.1 (public domain) and LibDBIcon-1.0 (see its CurseForge project page).

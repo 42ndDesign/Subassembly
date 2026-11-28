@@ -294,6 +294,7 @@ local function scan()
     scanning = false
     ns.lastScan = { prof = profKey, count = ns.Count(seen), full = full, t = now() }
     if changed then ns.RecipesChanged() end
+    ns.Fire("SUB_SCAN_DONE", profKey)
   end
   step()
 end
@@ -382,6 +383,114 @@ function ns.ImportSkillUp()
   if added > 0 then ns.RecipesChanged() end
   return added
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- Which professions this character has, and which of them Subassembly hasn't read yet.
+-- Recipes are only readable while a profession's window is open, so each has to be opened once.
+-- ---------------------------------------------------------------------------------------------
+local CRAFTING = { -- professions with recipes, by English name -> base skill line
+  Alchemy = 171, Blacksmithing = 164, Cooking = 185, Enchanting = 333, Engineering = 202,
+  ["First Aid"] = 129, Jewelcrafting = 755, Leatherworking = 165, Mining = 186, Tailoring = 197,
+  Inscription = 773,
+}
+
+-- { { name=, skillLineID= } } for this character's crafting professions (gathering-only skills
+-- like Herbalism, Skinning and Fishing have no recipes and are left out).
+function ns.KnownProfessions()
+  local list, seen = {}, {}
+  local function add(name, id)
+    name = ns.plain(name)
+    if type(name) ~= "string" or not CRAFTING[name] or seen[name] then return end
+    seen[name] = true
+    list[#list + 1] = { name = name, skillLineID = ns.plain(id) or CRAFTING[name] }
+  end
+  if GetProfessions and GetProfessionInfo then
+    local ok, a, b, c, d, e, f = pcall(GetProfessions)
+    if ok then
+      for _, idx in pairs({ a, b, c, d, e, f }) do
+        local okI, name, _, _, _, _, _, skillLine = pcall(GetProfessionInfo, idx)
+        if okI then add(name, skillLine) end
+      end
+    end
+  end
+  if #list == 0 and GetNumSkillLines and GetSkillLineInfo then
+    for i = 1, GetNumSkillLines() do
+      local name, isHeader = GetSkillLineInfo(i)
+      if not isHeader then add(name) end
+    end
+  end
+  table.sort(list, function(x, y) return x.name < y.name end)
+  return list
+end
+
+function ns.UnreadProfessions()
+  local me, out = ns.db.characters[ns.CharKey()], {}
+  for _, p in ipairs(ns.KnownProfessions()) do
+    local read = false
+    for key in pairs(me and me.profs or {}) do
+      if ns.SameProfession(key, p.name) then read = true end
+    end
+    if not read then out[#out + 1] = p end
+  end
+  return out
+end
+
+-- Read professions: open each window in turn, let the scan run, close it, move on.
+local reading
+local function readNext()
+  if not reading then return end
+  reading.i = reading.i + 1
+  local p = reading.list[reading.i]
+  if not p or InCombatLockdown() then
+    local n = reading.done
+    reading = nil
+    if n > 0 then ns.Print(("read %d profession%s."):format(n, n == 1 and "" or "s")) end
+    ns.Fire("SUB_READ_DONE")
+    return
+  end
+  reading.current = p
+  local token = {}
+  reading.token = token
+  C.OpenTradeSkill(p.skillLineID)
+  -- a profession that never shows (or has nothing to read) is skipped
+  C_Timer.After(8, function()
+    if reading and reading.token == token then
+      ns.Print("couldn't read " .. p.name .. "; open it yourself once.")
+      readNext()
+    end
+  end)
+end
+
+function ns.IsReadingProfessions() return reading ~= nil end
+
+function ns.ReadProfessions(list)
+  if reading or InCombatLockdown() then return end
+  if not (C and C.OpenTradeSkill) then ns.Print("open each profession window once so Subassembly can read it.") return end
+  list = list or ns.UnreadProfessions()
+  if #list == 0 then ns.Print("every profession is read.") return end
+  reading = { list = list, i = 0, done = 0 }
+  readNext()
+end
+
+ns.On("SUB_SCAN_DONE", function(profKey)
+  local p = reading and reading.current
+  if not p or not ns.SameProfession(profKey, p.name) then return end
+  reading.done, reading.current, reading.token = reading.done + 1, nil, nil
+  if C.CloseTradeSkill then C.CloseTradeSkill() end
+  C_Timer.After(0.4, readNext)
+end)
+
+-- Say so once per login when something hasn't been read.
+ns.On("SUB_LOGIN", function()
+  C_Timer.After(6, function()
+    local unread = ns.UnreadProfessions()
+    if #unread == 0 then return end
+    local names = {}
+    for _, p in ipairs(unread) do names[#names + 1] = p.name end
+    ns.Print(("hasn't read your %s recipes yet. Open %s once, or type /sub read."):format(
+      table.concat(names, ", "), #unread == 1 and "it" or "each"))
+  end)
+end)
 
 -- Names the same profession goes by (SkillUp's English name vs the window's).
 local ALIASES = { Mining = "Smelting", Smelting = "Mining" }
