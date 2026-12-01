@@ -296,7 +296,7 @@ check("add button on the recipe page", L("SubassemblyAddRecipeButton ~= nil and 
 before = L("#NS.char.plans")
 L("function() SELECTED_RECIPE, CREATE_QTY = 2659, 4; SubassemblyAddRecipeButton:Click(); FlushTimers() end")()
 check("recipe page adds a plan", L("#NS.char.plans") == before + 1, L("#NS.char.plans"))
-check("plan uses the Create box quantity", L("NS.char.plans[#NS.char.plans].qty") == 4, L("NS.char.plans[#NS.char.plans].qty"))
+check("plan is the Create box crafts times the yield (4 x 2)", L("NS.char.plans[#NS.char.plans].qty") == 8, L("NS.char.plans[#NS.char.plans].qty"))
 L("function() NS.RemovePlan(NS.char.plans[#NS.char.plans].id); SELECTED_RECIPE = nil; FlushTimers() end")()
 check("plan removed again", L("#NS.char.plans") == before)
 

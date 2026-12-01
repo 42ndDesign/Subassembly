@@ -171,7 +171,7 @@ end
 -- Opportunities: what your known recipes earn right now
 -- ---------------------------------------------------------------------------------------------
 function ns.BuildOpportunitiesPage(page, width)
-  page.hint = "Profit per craft, cheapest buy/make mix."
+  page.hint = "Profit of the final craft, parts at market price."
   local filter = W.EditBox(page, 150)
   filter:SetPoint("TOPLEFT", 6, -2)
   local fl = W.Text(filter, "GameFontDisableSmall")
@@ -211,12 +211,17 @@ function ns.BuildOpportunitiesPage(page, width)
       ns.SelectTab("Tree")
     end)
     row:SetScript("OnEnter", function(self)
-      W.ItemTooltip(self, r.itemID, {
+      local lines = {
         { "Profession", r.recipe.prof or "?" },
-        { "Cost", ns.Money(r.cost) },
+        { "Parts at market price", ns.Money(r.cost) },
         { "Sells for", ns.Money(r.sell) },
-        "Per craft, using the cheapest mix of buying and making each part.",
-      })
+        { "Final craft profit", r.profit and ns.SignedMoney(r.profit) or "?" },
+      }
+      if r.chainProfit and r.chainProfit ~= r.profit then
+        lines[#lines + 1] = { "Making the parts too", ns.SignedMoney(r.chainProfit) }
+      end
+      lines[#lines + 1] = "Per craft. Ranked by the final craft alone: profit from making the parts you could also take by selling them."
+      W.ItemTooltip(self, r.itemID, lines)
     end)
   end)
   list:SetPoint("TOPLEFT", 0, -44)

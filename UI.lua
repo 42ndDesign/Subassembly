@@ -283,11 +283,12 @@ local function refreshHeader()
     for _, t in ipairs(tiles) do t.value:SetText("|cff888888-|r"); if t.sub then t.sub:SetText("") end end
     return
   end
-  local cost, revenue, profit, open = 0, 0, 0, 0
+  local cost, revenue, profit, open, losers = 0, 0, 0, 0, 0
   for _, entry in ipairs(scopedEntries()) do
     local r = entry.root
     if r then
       open = open + 1
+      if r.craftProfit and r.craftProfit < 0 then losers = losers + 1 end
       if r.cost and cost then cost = cost + r.cost else cost = nil end
       if r.revenue and revenue then revenue = revenue + r.revenue else revenue = nil end
       if r.profit and profit then profit = profit + r.profit else profit = nil end
@@ -316,7 +317,12 @@ local function refreshHeader()
   tiles[2].value:SetText(revenue and ns.Money(revenue) or "|cffff8040incomplete|r")
   if profit and cost then
     tiles[3].value:SetText(ns.SignedMoney(profit))
-    tiles[3].sub:SetText(cost > 0 and (math.floor(profit / cost * 100 + 0.5) .. "% margin") or "")
+    if losers > 0 then
+      -- the total hides it: the last step loses, so selling the parts would earn more
+      tiles[3].sub:SetText("|cffff8040" .. (losers == 1 and "last craft loses" or (losers .. " last crafts lose")) .. "|r")
+    else
+      tiles[3].sub:SetText(cost > 0 and (math.floor(profit / cost * 100 + 0.5) .. "% margin") or "")
+    end
   else
     tiles[3].value:SetText("|cffff8040incomplete|r")
     tiles[3].sub:SetText("")
@@ -482,7 +488,8 @@ local function build()
   frame.selector = sel
 
   -- Quantity: [×][-][ n ][+]. Applies by itself: a moment after typing, on clicking away or
-  -- Enter; Escape puts it back. The buttons and the mouse wheel step it (Shift: by 10).
+  -- Enter; Escape puts it back. Counts whole crafts: an item made 200 at a time rounds up to a
+  -- multiple of 200. The buttons and the mouse wheel step it a craft at a time (Shift: 10 crafts).
   local plus = W.FlatButton(frame, "+", 20, 20, "quiet")
   plus:SetPoint("RIGHT", frame, "TOPRIGHT", -PAD, -50)
   local qty = W.EditBox(frame, 36, true)
@@ -498,13 +505,19 @@ local function build()
     local e = selectedEntry()
     if not e then return end
     n = tonumber(n)
-    if n and n >= 1 and math.floor(n) ~= e.plan.qty then ns.SetPlanQty(e.plan.id, n) end
+    if not n or n < 1 then return end
+    n = ns.Planner.RoundToCrafts(math.floor(n), e.unit)
+    if n ~= e.plan.qty then ns.SetPlanQty(e.plan.id, n) end
   end
   local function step(d)
     local e = selectedEntry()
     if not e then return end
     if IsShiftKeyDown and IsShiftKeyDown() then d = d * 10 end
-    local n = math.max(1, (tonumber(qty:GetText()) or e.plan.qty) + d)
+    local unit = e.unit or 1
+    local cur = tonumber(qty:GetText()) or e.plan.qty
+    -- off-grid values (from before) step to the neighbouring whole craft
+    local crafts = d > 0 and math.floor(cur / unit) + d or math.ceil(cur / unit) + d
+    local n = math.max(1, crafts) * unit
     qty:SetText(n)
     apply(n)
   end
@@ -532,9 +545,10 @@ local function build()
   qty:SetScript("OnMouseWheel", function(_, delta) step(delta > 0 and 1 or -1) end)
   minus:SetScript("OnClick", function() step(-1) end)
   plus:SetScript("OnClick", function() step(1) end)
-  W.Tip(qty, "Quantity", "How many to make. Type a number, or use - / + or the mouse wheel (Shift: 10 at a time).")
-  W.Tip(minus, "One fewer", "Shift-click: 10 fewer.")
-  W.Tip(plus, "One more", "Shift-click: 10 more.")
+  W.Tip(qty, "Quantity", "How many to make, in whole crafts: an item made several at a time rounds up. "
+    .. "Type a number, or use - / + or the mouse wheel (Shift: 10 crafts at a time).")
+  W.Tip(minus, "One craft fewer", "Shift-click: 10 crafts fewer.")
+  W.Tip(plus, "One craft more", "Shift-click: 10 crafts more.")
   -- the steppers come and go with the box (it's hidden with All plans selected)
   qty:HookScript("OnShow", function() minus:Show(); plus:Show() end)
   qty:HookScript("OnHide", function() minus:Hide(); plus:Hide() end)
@@ -696,22 +710,27 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The profession window: its selected recipe, and our two buttons on it
 -- ---------------------------------------------------------------------------------------------
--- The item the profession window's selected recipe makes, or nil.
+-- The item the profession window's selected recipe makes (nil if none), and how many one craft
+-- makes (1 when it varies).
 function ns.SelectedRecipeOutput()
   local page = ProfessionsFrame and ProfessionsFrame:IsShown() and ProfessionsFrame.CraftingPage
   local form = page and page.SchematicForm
   local info = form and form.GetRecipeInfo and form:GetRecipeInfo()
   if not info then return end
   local recipe = ns.db.recipes[info.recipeID]
-  local output = recipe and recipe.output
+  local output, yield = recipe and recipe.output, recipe and recipe.yield
   if not output and C_TradeSkillUI.GetRecipeSchematic then
     local s = C_TradeSkillUI.GetRecipeSchematic(info.recipeID, false)
     output = s and ns.plain(s.outputItemID)
+    local qmin, qmax = s and ns.plain(s.quantityMin), s and ns.plain(s.quantityMax)
+    if qmin and qmin == qmax then yield = qmin end
   end
-  return output
+  yield = tonumber(yield) or 1
+  if yield <= 1 or yield ~= math.floor(yield) then yield = 1 end
+  return output, yield
 end
 
--- The quantity in the profession window's Create box (1 when it's empty or 0).
+-- The crafts in the profession window's Create box (1 when it's empty or 0).
 function ns.CreateBoxQty()
   local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
   local box = page and page.CreateMultipleInputBox
@@ -719,13 +738,14 @@ function ns.CreateBoxQty()
   return (n and n >= 1) and math.floor(n) or 1
 end
 
--- Add the selected recipe's item as a plan; returns the plan.
-function ns.AddSelectedRecipe(qty)
-  local output = ns.SelectedRecipeOutput()
+-- Add the selected recipe's item as a plan, `crafts` crafts' worth; returns the plan.
+function ns.AddSelectedRecipe(crafts)
+  local output, yield = ns.SelectedRecipeOutput()
   if not output then ns.Print("open a profession window and select a recipe that makes an item.") return end
-  local plan = ns.AddPlan(output, qty or 1)
+  local qty = (crafts or 1) * yield
+  local plan = ns.AddPlan(output, qty)
   if plan then
-    ns.Print(("planned %d x %s."):format(qty or 1, ns.ItemName(output)))
+    ns.Print(("planned %d x %s."):format(qty, ns.ItemName(output)))
   end
   return plan
 end
@@ -872,7 +892,18 @@ local function nodeTooltip(row)
   end
   if n.isRoot then
     lines[#lines + 1] = { "Sells for (after 5% cut)", ns.Money(n.revenue) }
+    if n.craftProfit then
+      lines[#lines + 1] = { "Final craft", ns.SignedMoney(n.craftProfit) }
+      lines[#lines + 1] = { "  vs. its parts at market price", ns.Money(n.craftCost) }
+      if n.partsProfit and n.partsProfit ~= 0 then
+        lines[#lines + 1] = { "Making the parts", ns.SignedMoney(n.partsProfit) }
+      end
+    end
     lines[#lines + 1] = { "Profit", n.profit and ns.SignedMoney(n.profit) or "?" }
+    if n.craftProfit and n.craftProfit < 0 then
+      lines[#lines + 1] = "|cffff8040The final craft loses money: making the parts and selling them would earn "
+        .. ns.Money(-n.craftProfit) .. " more.|r"
+    end
   elseif n.canMake and n.canBuy then
     lines[#lines + 1] = "Click Make/Buy to switch this part."
   end
@@ -880,7 +911,7 @@ local function nodeTooltip(row)
 end
 
 function ns.BuildTreePage(page, width)
-  page.hint = "Click Buy or Make to switch a part. Hover for prices."
+  page.hint = "Click Buy or Make to switch a part. Hover for prices. Top row: the final craft's own profit."
   local tree = W.List(page, 20, 17, width, function(row)
     row.toggle = CreateFrame("Button", nil, row)
     row.toggle:SetSize(12, 14)
@@ -939,7 +970,9 @@ function ns.BuildTreePage(page, width)
     end
 
     if n.isRoot then
-      row.saving:SetText(n.profit and ns.SignedMoney(n.profit) or "")
+      -- the final craft's own profit: the parts' gains show on their rows, the total in the header
+      local p = n.craftProfit or n.profit
+      row.saving:SetText(p and ((n.craftProfit and n.craftProfit < 0 and "|cffff8040!|r " or "") .. ns.SignedMoney(p)) or "")
     else
       row.saving:SetText(n.saving and n.choice == "make" and ns.SignedMoney(n.saving) or "")
     end

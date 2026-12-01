@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.1
+
+- The quantity counts whole crafts. For a recipe that makes several at once (Mithril Gyro-Shot makes 200), a typed amount rounds up to a whole number of crafts, and - / + and the mouse wheel step one craft at a time (Shift: 10 crafts).
+- **Add to Subassembly** reads the Create box as crafts, as the profession window does: 1 craft of Mithril Gyro-Shot plans 200, not 1.
+- Opportunities ranks recipes by the final craft's own profit, with its parts at market price. Before, a recipe whose parts were profitable to make could look profitable even when the last step lost money, and you'd have earned more making the parts and selling those. The tooltip still shows the profit when you make the parts too.
+- The Tree's top row shows the final craft's own profit, with an orange **!** when it's a loss. Hover it to see the final craft, what making the parts adds, and the total. The header's Profit tile says "last craft loses" when that happens.
+
 ## v0.3.0
 
 - **All plans** is the default view. The header totals every plan, the Tree shows each plan's tree one after another, and Shopping, the queue and the Next card cover them all, as before. Pick one plan in the plan menu to see, shop for and craft just that one; the Next card then says "THIS PLAN ONLY". Back to All plans from the top of the menu.

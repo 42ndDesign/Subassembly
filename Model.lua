@@ -47,7 +47,7 @@ function ns.Recalc()
   for _, plan in ipairs(ns.char.plans) do
     local ok, root = pcall(Planner.BuildTree, ctx, plan)
     if not ok then geterrorhandler()(root); root = nil end
-    model.plans[#model.plans + 1] = { plan = plan, root = root }
+    model.plans[#model.plans + 1] = { plan = plan, root = root, unit = Planner.CraftUnit(ctx, plan.itemID, root) }
     wantedFromTree(root, model.wanted)
   end
 

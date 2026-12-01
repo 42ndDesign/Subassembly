@@ -115,7 +115,42 @@ function Planner.BuildTree(ctx, plan)
     root.profit = root.revenue - root.cost
     root.margin = root.cost > 0 and root.profit / root.cost or nil
   end
+  -- The final craft on its own: its parts at what they'd fetch on the market (make cost when
+  -- they have no price). A chain can profit overall while the last step loses: then you'd do
+  -- better selling the parts. profit = craftProfit + partsProfit.
+  if root.choice == "make" then
+    local value = 0
+    for _, child in ipairs(root.children) do
+      local v = child.buyTotal or child.cost
+      if v == nil then value = nil break end
+      value = value + v
+    end
+    if value then
+      root.craftCost = value - (root.make.leftoverCredit or 0)
+      if root.revenue then root.craftProfit = root.revenue - root.craftCost end
+      if root.cost then root.partsProfit = root.craftCost - root.cost end
+    end
+  end
   return root
+end
+
+-- How many one craft of a plan's item makes: the chosen recipe's yield (the first usable recipe's
+-- when nothing is left to make). Variable yields (an average like 1.5) step by one.
+function Planner.CraftUnit(ctx, itemID, root)
+  local y = root and root.yield
+  if not y then
+    local r = (ctx.recipesFor(itemID) or {})[1]
+    y = r and r.recipe.yield
+  end
+  y = tonumber(y) or 1
+  if y > 1 and y == floor(y) then return y end
+  return 1
+end
+
+-- qty rounded up to whole crafts of `unit`, at least one craft.
+function Planner.RoundToCrafts(qty, unit)
+  unit = unit or 1
+  return math.max(1, ceil((tonumber(qty) or 1) / unit)) * unit
 end
 
 -- Calls fn(node) for every node in display order (parents before children).
@@ -277,7 +312,9 @@ function Planner.ShoppingRows(alloc)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Opportunities: profit per craft for every recipe you know, using the cheapest buy/make mix
+-- Opportunities: what the final craft of every recipe you know earns per craft. Its parts count
+-- at market price, so a recipe only ranks if the last step itself pays: a chain whose profit
+-- all comes from making the parts would earn as much selling those parts.
 -- ---------------------------------------------------------------------------------------------
 
 -- Cheapest cost per unit of itemID (memoised): min(buy, make per unit). nil when unknown.
@@ -305,7 +342,9 @@ end
 Planner.UnitCost = function(ctx, itemID) return unitCost(ctx, itemID, {}, {}) end
 
 -- recipes = { [recipeID] = recipe } (the ones to rank). Returns rows sorted by profit per craft:
--- { recipeID=, recipe=, itemID=, cost=, sell=, profit=, margin= } (per craft = per yield).
+-- { recipeID=, recipe=, itemID=, cost=, sell=, profit=, margin=, chainCost=, chainProfit= }
+-- (per craft = per yield). cost/profit: the final craft, parts at market price (cheapest make
+-- when unpriced). chainCost/chainProfit: making whatever parts are cheaper to make.
 function Planner.Opportunities(ctx, recipes)
   local rows = {}
   for recipeID, recipe in pairs(recipes) do
@@ -313,19 +352,22 @@ function Planner.Opportunities(ctx, recipes)
     -- wrong for other recipes (transmute loops)
     local memo = {}
     if recipe.output then
-      local total, ok = 0, true
+      local total, chain, ok = 0, 0, true
       for _, reagent in ipairs(recipe.reagents) do
         local c = unitCost(ctx, reagent[1], memo, { [recipe.output] = true })
         if not c then ok = false break end
-        total = total + c * reagent[2]
+        total = total + (ctx.buyUnit(reagent[1], 1) or c) * reagent[2]
+        chain = chain + c * reagent[2]
       end
       local yield = (recipe.yield and recipe.yield > 0) and recipe.yield or 1
       local sell = ctx.sellUnit(recipe.output)
       local row = { recipeID = recipeID, recipe = recipe, itemID = recipe.output,
-        cost = ok and floor(total + 0.5) or nil, sell = sell and floor(sell * yield) or nil }
+        cost = ok and floor(total + 0.5) or nil, chainCost = ok and floor(chain + 0.5) or nil,
+        sell = sell and floor(sell * yield) or nil }
       if row.cost and row.sell then
         row.profit = row.sell - row.cost
         row.margin = row.cost > 0 and row.profit / row.cost or nil
+        row.chainProfit = row.sell - row.chainCost
       end
       rows[#rows + 1] = row
     end

@@ -117,10 +117,45 @@ check("no bronze bars on shopping list", lua.eval("alloc.buy[BRONZE_BAR]") is No
 print("Made counter")
 check("fully made plan returns nil", lua.eval("NS.Planner.BuildTree(ctx, { itemID = GUR, qty = 2, made = 2 })") is None)
 
+print("Craft units")
+lua.execute("ctx = makeCtx()")
+check("bronze unit is its yield (2)", lua.eval("NS.Planner.CraftUnit(ctx, BRONZE_BAR, NS.Planner.BuildTree(ctx, { itemID = BRONZE_BAR, qty = 4 }))") == 2)
+check("unit without a tree uses the recipe", lua.eval("NS.Planner.CraftUnit(ctx, BRONZE_BAR, nil)") == 2)
+check("single-yield unit is 1", lua.eval("NS.Planner.CraftUnit(ctx, GUR, nil)") == 1)
+check("no recipe -> unit 1", lua.eval("NS.Planner.CraftUnit(ctx, OIL, nil)") == 1)
+lua.execute("BY_OUTPUT[99] = { { recipeID = 1, recipe = { yield = 1.5, reagents = {} } } }")
+check("variable yield -> unit 1", lua.eval("NS.Planner.CraftUnit(ctx, 99, nil)") == 1)
+check("300 at 200/craft rounds to 400", lua.eval("NS.Planner.RoundToCrafts(300, 200)") == 400)
+check("500 at 200/craft rounds to 600", lua.eval("NS.Planner.RoundToCrafts(500, 200)") == 600)
+check("400 at 200/craft stays 400", lua.eval("NS.Planner.RoundToCrafts(400, 200)") == 400)
+check("1 at 200/craft is one craft", lua.eval("NS.Planner.RoundToCrafts(1, 200)") == 200)
+check("unit 1 leaves qty alone", lua.eval("NS.Planner.RoundToCrafts(7, 1)") == 7)
+
 print("Opportunities")
 lua.execute("ops = NS.Planner.Opportunities(ctx, R)")
 check("top opportunity is GUR", lua.eval("ops[1].itemID") == 7506, lua.eval("ops[1].recipe.name"))
-check("GUR opp cost equals tree cost", lua.eval("ops[1].cost") == root.cost, (lua.eval("ops[1].cost"), root.cost))
+check("GUR opp chain cost equals tree cost", lua.eval("ops[1].chainCost") == root.cost, (lua.eval("ops[1].chainCost"), root.cost))
+check("GUR opp cost equals the tree's final-craft cost", lua.eval("ops[1].cost") == root.craftCost, (lua.eval("ops[1].cost"), root.craftCost))
+check("tree: profit = final craft + parts", root.profit == root.craftProfit + root.partsProfit, (root.profit, root.craftProfit, root.partsProfit))
+
+print("Final craft at a loss (Salt Shaker case)")
+# Shaker = 2 gizmos. Gizmos sell for 487 but cost ~360 to make, so the chain profits while the
+# last step (2 x 487 = 974 of parts -> sells 855) loses 119.
+lua.execute("""
+SHAKER = 9001
+RS = { [9002] = { name="Shaker", output=SHAKER, yield=1, prof="eng", reagents={{GIZMO,2}} } }
+BY_OUTPUT[SHAKER] = { { recipeID=9002, recipe=RS[9002], crafter="me" } }
+PS = {}; for k, v in pairs(PRICES) do PS[k] = v end; PS[SHAKER] = 900
+ctxS = makeCtx(PS)
+opsS = NS.Planner.Opportunities(ctxS, RS)
+rootS = NS.Planner.BuildTree(ctxS, { itemID = SHAKER, qty = 1 })
+""")
+check("opportunity profit is the final craft's (-119)", lua.eval("opsS[1].profit") == 855 - 974, lua.eval("opsS[1].profit"))
+check("chain profit still positive", lua.eval("opsS[1].chainProfit") > 0, lua.eval("opsS[1].chainProfit"))
+check("tree total profit positive", lua.eval("rootS.profit") > 0, lua.eval("rootS.profit"))
+check("tree final craft loses 119", lua.eval("rootS.craftProfit") == -119, lua.eval("rootS.craftProfit"))
+check("tree parts profit makes up the rest", lua.eval("rootS.craftProfit + rootS.partsProfit") == lua.eval("rootS.profit"))
+lua.execute("BY_OUTPUT[SHAKER] = nil")
 
 print()
 if failures:
