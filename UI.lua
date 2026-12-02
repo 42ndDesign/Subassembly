@@ -89,10 +89,28 @@ local function countGrab(m)
   return n
 end
 
-local function countMail(m)
+-- Item rows to mail: from = this character (sends), to = this character (from alts), or nil
+-- for all of them.
+local function countMail(m, from, to)
   local n = 0
-  for _, box in pairs(m.alloc.mail) do for _ in pairs(box) do n = n + 1 end end
+  for f, byTo in pairs(m.alloc.mail) do
+    if from == nil or f == from then
+      for t, box in pairs(byTo) do
+        if to == nil or t == to then for _ in pairs(box) do n = n + 1 end end
+      end
+    end
+  end
   return n
+end
+
+-- The alts this character has to send things to: { {to=, items=n} } by name.
+local function sendsFromMe(m)
+  local out = {}
+  for to, box in pairs(m.alloc.mail[ns.CharKey()] or {}) do
+    out[#out + 1] = { to = to, items = ns.Count(box) }
+  end
+  table.sort(out, function(a, b) return ns.CharName(a.to) < ns.CharName(b.to) end)
+  return out
 end
 
 local function ahTotal(m)
@@ -135,8 +153,10 @@ function ns.NextCard()
         tip = "Walks the real listings for each item and quantity. Quotes replace the scan price for 10 minutes." } }
   end
   if ns.BankIsOpen() and next(m.alloc.grab) then
+    local sends = countMail(m, ns.CharKey())
     return { label = "NEXT · AT THE BANK", headline = "Take " .. plural(countGrab(m), "item") .. " from your bank",
-      reason = "Crafting only uses your bags, so these move there.",
+      reason = sends > 0 and "Crafting and mail both go from your bags, so these move there. Some are for your alts: send them at a mailbox."
+        or "Crafting only uses your bags, so these move there.",
       action = { text = "Grab from bank", enabled = true, fn = ns.GrabFromBank } }
   end
   if ns.MailIsOpen() and next(m.alloc.collect) then
@@ -145,6 +165,19 @@ function ns.NextCard()
     return { label = "NEXT · AT THE MAILBOX", headline = "Take " .. plural(n, "item") .. " from the mail",
       reason = "Only what your plans need. COD letters, gold and everything else stay put.",
       action = { text = "Take from mail", enabled = true, fn = function() ns.TakeFromMail(false) end } }
+  end
+  if ns.MailIsOpen() then
+    local sends, later = ns.PendingSends()
+    if #sends > 0 then
+      local items, names = 0, {}
+      for _, e in ipairs(sends) do items = items + ns.Count(e.items); names[#names + 1] = e.name end
+      return { label = "NEXT · AT THE MAILBOX",
+        headline = ("Send %s to %s"):format(plural(items, "item"), #names == 1 and names[1] or (#names .. " alts")),
+        reason = "What " .. table.concat(names, ", ") .. " craft" .. (#names == 1 and "s" or "") .. " with, from your bags."
+          .. (later > 0 and (" " .. plural(later, "more item") .. " to send once made or taken from the bank.") or ""),
+        action = { text = ns.IsSendingMail() and "Sending…" or "Send mail", enabled = not ns.IsSendingMail(),
+          fn = function() ns.SendToAlts(false) end } }
+    end
   end
   if MerchantFrame and MerchantFrame:IsShown() and #m.vendorRows > 0 then
     return { label = "NEXT · AT THE VENDOR", headline = "Buy " .. plural(#m.vendorRows, "reagent") .. " here",
@@ -170,9 +203,29 @@ function ns.NextCard()
   elseif action.kind == "done" and #m.steps == 0 then
     card.headline = "All done"
     card.reason = "Everything planned is made. Clear finished plans from the plan menu."
+  elseif action.step and not action.step.mine and #sendsFromMe(m) > 0 then
+    -- an alt crafts next, and it needs things from this character first
+    local sends = sendsFromMe(m)
+    local s = sends[1]
+    card.headline = "Mail " .. plural(s.items, "item") .. " to " .. ns.CharName(s.to)
+    local names = {}
+    for i = 2, #sends do names[#names + 1] = ns.CharName(sends[i].to) end
+    card.reason = ("%s crafts %s with them. %sSend Mail at any mailbox sends them."):format(ns.CharName(action.step.crafter),
+      action.step.recipe.name or "?", #names > 0 and ("Also mail " .. table.concat(names, ", ") .. ". ") or "")
+    -- the card's button is about mail, not Craft Next (at a mailbox the mailbox card takes over)
+    card.craft = false
+    card.action = { text = ns.MailIsOpen() and "Send mail" or "Send mail at a mailbox",
+      enabled = ns.MailIsOpen() and not ns.IsSendingMail(), fn = function() ns.SendToAlts(false) end }
   elseif action.step and not action.step.mine then
     card.headline = "Waiting on " .. ns.CharName(action.step.crafter)
     card.reason = action.reason
+    local buys = m.alloc.altBuy[action.step.crafter]
+    if buys and next(buys) then
+      local names = {}
+      for id, n in pairs(buys) do names[#names + 1] = n .. " " .. ns.ItemName(id) end
+      table.sort(names)
+      card.reason = card.reason .. ". They buy " .. table.concat(names, ", ") .. " from a vendor."
+    end
   elseif action.kind == "busy" then
     local b = action.batch
     card.label = ("NEXT · CRAFTING %d OF %d"):format(math.min(b.done + 1, b.total), b.total)
@@ -198,12 +251,15 @@ function ns.NextCard()
     card.headline = "Get the materials"
     local bits = {}
     if #m.shopping > 0 then bits[#bits + 1] = ("%s to buy (%s)"):format(plural(#m.shopping, "item"), ns.Money(m.buyTotal)) end
-    local g, mail = countGrab(m), countMail(m)
+    local g, mail, send = countGrab(m), countMail(m, nil, ns.CharKey()), countMail(m, ns.CharKey())
     if g > 0 then bits[#bits + 1] = g .. " in your bank" end
     local inMail, onWay = ns.Count(m.alloc.collect), ns.Count(m.alloc.incoming)
     if inMail > 0 then bits[#bits + 1] = inMail .. " in the mail" end
     if onWay > 0 then bits[#bits + 1] = onWay .. " on the way by mail" end
     if mail > 0 then bits[#bits + 1] = mail .. " to mail from alts" end
+    if send > 0 then bits[#bits + 1] = send .. " to send to alts" end
+    local between = countMail(m) - mail - send
+    if between > 0 then bits[#bits + 1] = between .. " to mail between alts" end
     if #(m.tools or {}) > 0 then bits[#bits + 1] = plural(#m.tools, "tool") .. " to carry" end
     card.reason = (#bits > 0 and table.concat(bits, ", ") .. ". " or "") .. "See Shopping."
   end
@@ -694,7 +750,7 @@ local function hookFrame(f)
   hooked[f] = true
   f:HookScript("OnShow", function()
     if InCombatLockdown() then return end
-    if ns.settings.autoOpen and ns.char and #ns.char.plans > 0 and not (frame and frame:IsShown()) then
+    if ns.settings.autoOpen and ns.char and #ns.Plans() > 0 and not (frame and frame:IsShown()) then
       ns.ShowWindow()
       autoOpened = true
     end
@@ -803,10 +859,11 @@ end
 -- offers Grab from bank / Take from mail); closing it closes the window again if that's what
 -- opened it. Inventory.lua and Mail.lua read the bank and inbox first (load order).
 local function openForErrand(isOpen, field)
-  if InCombatLockdown() or not ns.settings.autoOpen or not ns.char or #ns.char.plans == 0 then return end
+  if InCombatLockdown() or not ns.settings.autoOpen or not ns.char or #ns.Plans() == 0 then return end
   if frame and frame:IsShown() then return end
   local m = ns.Recalc()
-  if m and next(m.alloc[field]) then
+  -- at a mailbox, something to send counts too
+  if m and (next(m.alloc[field]) or (field == "collect" and #ns.PendingSends() > 0)) then
     -- next frame, so the bank or mail window is up to dock against
     C_Timer.After(0, function()
       if InCombatLockdown() or not isOpen() then return end

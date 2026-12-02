@@ -82,7 +82,7 @@ end
 ns.On("SUB_QUOTES_DONE", function() ns.Print("live quotes updated.") end)
 
 ns.On("AUCTION_HOUSE_SHOW", function()
-  if ns.settings.autoQuote and ns.char and #ns.char.plans > 0 then
+  if ns.settings.autoQuote and ns.char and #ns.Plans() > 0 then
     C_Timer.After(1, function()
       if ns.model and (#ns.model.ahRows > 0 or #ns.model.steps > 0) then ns.QuoteShoppingList() end
     end)

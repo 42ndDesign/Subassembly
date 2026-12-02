@@ -17,12 +17,14 @@ local DEFAULTS = {
     vendorAutoBuy = false,   -- buy planned vendor reagents when a vendor opens
     bankAutoGrab = false,    -- move planned materials from the bank when it opens
     mailAutoTake = false,    -- take planned materials from the mail when a mailbox opens
+    mailAutoSend = false,    -- mail alts the materials they craft with when a mailbox opens
     autoQuote = true,        -- live-quote the shopping list when the AH opens
     dock = true,             -- dock the window beside the profession window / AH
     autoOpen = true,         -- open with the profession window / AH when you have plans
     useSkillUp = true,       -- fill missing recipes from SkillUpForever when installed
     quoteMaxAge = 600,       -- seconds a live quote is trusted
     minimapButton = true,    -- show the minimap button (LibDBIcon)
+    autoClearFinished = false, -- remove a plan as soon as its last item is made
   },
   recipes = {},      -- [recipeID] = { name, output, yield, reagents={{id,qty}}, prof, profName, icon, src, seen }
   professions = {},  -- [profKey] = { name, skillLineID, spell }
@@ -30,9 +32,10 @@ local DEFAULTS = {
   vendor = {},       -- [itemID] = { price, t }
   window = {},       -- position
   minimap = { minimapPos = 225 }, -- LibDBIcon's record: { minimapPos (degrees), hide }
+  shared = { plans = {}, nextPlanID = 1 }, -- the account's plans while alts may craft (useAltRecipes)
 }
 
--- Per character: plans and craft bookkeeping.
+-- Per character: plans (unless they're shared, see ns.PlanBook) and craft bookkeeping.
 local CHAR_DEFAULTS = {
   version = 1,
   plans = {},   -- { id, itemID, qty, made, overrides = { [itemID] = "buy"|"make" }, created }
@@ -90,6 +93,7 @@ ns.On("ADDON_LOADED", function(name)
   merge(SubassemblyCharDB, CHAR_DEFAULTS)
   ns.db, ns.char = SubassemblyDB, SubassemblyCharDB
   ns.settings = ns.db.settings
+  ns.SyncPlanBook()
   ns.Fire("SUB_LOADED")
 end)
 
@@ -100,33 +104,73 @@ end)
 -- ---------------------------------------------------------------------------------------------
 -- Plans
 -- ---------------------------------------------------------------------------------------------
+-- Where plans live: per character, or one list for the account while alts may craft steps
+-- (useAltRecipes), so a plan an alt helps with is the same plan on every character.
+function ns.PlanBook()
+  return ns.settings.useAltRecipes and ns.db.shared or ns.char
+end
+
+function ns.Plans() return ns.PlanBook().plans end
+
+-- Moves every plan in `from` into `to`. A plan for an item `to` already plans is folded into it.
+local function movePlans(from, to)
+  for _, p in ipairs(from.plans) do
+    local into
+    for _, q in ipairs(to.plans) do if q.itemID == p.itemID then into = q break end end
+    if into then
+      into.qty = into.qty + p.qty
+      into.made = (into.made or 0) + (p.made or 0)
+      for itemID, choice in pairs(p.overrides or {}) do
+        if into.overrides[itemID] == nil then into.overrides[itemID] = choice end
+      end
+    else
+      p.id, to.nextPlanID = to.nextPlanID, to.nextPlanID + 1
+      table.insert(to.plans, p)
+    end
+  end
+  from.plans = {}
+end
+
+-- At login with sharing on, this character's own plans join the shared list.
+function ns.SyncPlanBook()
+  if ns.settings.useAltRecipes and #ns.char.plans > 0 then movePlans(ns.char, ns.db.shared) end
+end
+
+-- Sharing switched on: this character's plans join the shared list. Off: the shared plans come
+-- back to this character (the others start empty), so nothing planned is lost.
+function ns.SetPlansShared(on)
+  if on then movePlans(ns.char, ns.db.shared) else movePlans(ns.db.shared, ns.char) end
+  ns.Fire("SUB_PLAN_CHANGED")
+end
+
 function ns.AddPlan(itemID, qty)
   itemID, qty = tonumber(itemID), math.max(1, math.floor(tonumber(qty) or 1))
   if not itemID then return end
   -- one plan per item: adding again raises its quantity
-  for _, p in ipairs(ns.char.plans) do
+  for _, p in ipairs(ns.Plans()) do
     if p.itemID == itemID then
       p.qty = p.qty + qty
       ns.Fire("SUB_PLAN_CHANGED")
       return p
     end
   end
-  local plan = { id = ns.char.nextPlanID, itemID = itemID, qty = qty, made = 0, overrides = {}, created = time() }
-  ns.char.nextPlanID = ns.char.nextPlanID + 1
-  table.insert(ns.char.plans, plan)
+  local book = ns.PlanBook()
+  local plan = { id = book.nextPlanID, itemID = itemID, qty = qty, made = 0, overrides = {}, created = time() }
+  book.nextPlanID = book.nextPlanID + 1
+  table.insert(book.plans, plan)
   ns.Fire("SUB_PLAN_CHANGED")
   return plan
 end
 
 function ns.RemovePlan(id)
-  for i, p in ipairs(ns.char.plans) do
-    if p.id == id then table.remove(ns.char.plans, i) break end
+  for i, p in ipairs(ns.Plans()) do
+    if p.id == id then table.remove(ns.Plans(), i) break end
   end
   ns.Fire("SUB_PLAN_CHANGED")
 end
 
 function ns.SetPlanQty(id, qty)
-  for _, p in ipairs(ns.char.plans) do
+  for _, p in ipairs(ns.Plans()) do
     if p.id == id then p.qty = math.max(p.made or 0, math.floor(qty)) end
   end
   ns.Fire("SUB_PLAN_CHANGED")
@@ -134,16 +178,17 @@ end
 
 -- choice = "buy" | "make" | nil (back to automatic)
 function ns.SetOverride(planID, itemID, choice)
-  for _, p in ipairs(ns.char.plans) do
+  for _, p in ipairs(ns.Plans()) do
     if p.id == planID then p.overrides[itemID] = choice end
   end
   ns.Fire("SUB_PLAN_CHANGED")
 end
 
 function ns.ClearFinishedPlans()
-  for i = #ns.char.plans, 1, -1 do
-    local p = ns.char.plans[i]
-    if (p.made or 0) >= p.qty then table.remove(ns.char.plans, i) end
+  local plans = ns.Plans()
+  for i = #plans, 1, -1 do
+    local p = plans[i]
+    if (p.made or 0) >= p.qty then table.remove(plans, i) end
   end
   ns.Fire("SUB_PLAN_CHANGED")
 end

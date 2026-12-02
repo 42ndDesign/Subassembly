@@ -178,16 +178,48 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- The planner's pool: { [itemID] = { bags=, bank=, alts={ {owner, n} } } } for wanted items
 -- ---------------------------------------------------------------------------------------------
+-- The charKey of one of your characters named `name` (as BagBrother or Syndicator give it:
+-- "Name" or "Name-Realm"), or nil.
+function ns.CharKeyByName(name)
+  if type(name) ~= "string" then return end
+  local first = name:match("^([^%-%s]+)")
+  first = first and first:lower()
+  for key, c in pairs(ns.db.characters) do
+    if c.name == name then return key end
+  end
+  for key, c in pairs(ns.db.characters) do
+    local cf = type(c.name) == "string" and c.name:match("^(%S+)")
+    if cf and first and cf:lower() == first then return key end
+  end
+end
+
 function ns.BuildPool(wanted)
   local bags, bank = ns.BagCounts(), ns.BankCounts()
   local mail = ns.MailCounts and ns.MailCounts(true) or {}
   local incoming = ns.IncomingCounts and ns.IncomingCounts() or {}
   local alts = ns.settings.useAltInventory and ns.AltCounts(wanted) or {}
+  -- mail you've sent your other characters, not yet seen by them
+  local sent = ns.AltIncomingCounts and ns.AltIncomingCounts() or {}
   local pool = {}
   for id in pairs(wanted) do
     local entry = { bags = bags[id] or 0, mail = mail[id] or 0, incoming = incoming[id] or 0,
       bank = bank[id] or 0, alts = {} }
-    for _, a in ipairs(alts[id] or {}) do entry.alts[#entry.alts + 1] = { owner = a.owner, n = a.n } end
+    local byKey = {}
+    for _, a in ipairs(alts[id] or {}) do
+      local owner = ns.CharKeyByName(a.owner) or a.owner
+      local e = { owner = owner, n = a.n }
+      byKey[owner] = e
+      entry.alts[#entry.alts + 1] = e
+    end
+    for key, counts in pairs(sent) do
+      local n = counts[id]
+      if n and n > 0 then
+        -- an inventory add-on may already count it in their mailbox: don't count it twice
+        local e = byKey[key]
+        if e then e.n = math.max(e.n, n)
+        else entry.alts[#entry.alts + 1] = { owner = key, n = n } end
+      end
+    end
     pool[id] = entry
   end
   return pool

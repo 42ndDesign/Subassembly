@@ -384,6 +384,11 @@ L("function() NS.db.recipes[TOOLSTEP].tools = nil; table.remove(BAGS[0]); NS.Rec
 print("Finished items count")
 L("function() FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 7506, quantity = 1 }); FlushTimers() end")()
 check("made = 1", L("NS.char.plans[1].made") == 1)
+L("function() NS.AddPlan(2841, 2); FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 2841, quantity = 2 }); FlushTimers() end")()
+check("finished plan stays by default", L("#NS.char.plans") == 2 and L("NS.char.plans[2].made") == 2)
+L("function() NS.ClearFinishedPlans(); NS.settings.autoClearFinished = true; NS.AddPlan(2841, 2); FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 2841, quantity = 2 }); FlushTimers() end")()
+check("auto clear removes the finished plan", L("#NS.char.plans") == 1, L("#NS.char.plans"))
+L("function() NS.settings.autoClearFinished = false end")()
 
 print("Slash commands")
 for cmd in ("", "status", "list", "help", "add 2840 3", "options"):
@@ -460,6 +465,16 @@ L("""function()
 end""")()
 check("mail to your own alt is on its way to them",
   L("(function() local e = NS.db.characters['Player-1-0000BBBB'].incoming; return e and e[1].id == 2592 and e[1].n == 4 end)()"))
+L("""function()
+  NS.db.characters['Player-1-0000CCCC'] = { name = 'Jaygee Smith', recipes = {}, profs = {} }
+  NS.db.characters['Player-1-0000DDDD'] = { name = 'Jaygee Stone', recipes = {}, profs = {} }
+  SENDING = { {2592, 2} }
+  SendMail('Jaygee Stone', 'mats', ''); FireEvent('MAIL_SEND_SUCCESS')
+  SENDING = {}
+end""")()
+check("full first-and-last name finds the right alt (not another Jaygee)",
+  L("NS.db.characters['Player-1-0000DDDD'].incoming ~= nil and NS.db.characters['Player-1-0000CCCC'].incoming == nil"))
+L("function() NS.db.characters['Player-1-0000CCCC'] = nil; NS.db.characters['Player-1-0000DDDD'] = nil end")()
 
 L("function() NS.settings.mailAutoTake = true; FireEvent('MAIL_CLOSED'); FlushTimers(); BAGS[0] = {}; FireEvent('MAIL_SHOW'); FireEvent('MAIL_INBOX_UPDATE'); FlushTimers() end")()
 check("auto-take takes it when the mailbox opens", L("BAGS[0][1] and BAGS[0][1][1] == 814 and BAGS[0][1][2] == 1"))
@@ -562,6 +577,83 @@ check("closed the window again", not L("ProfessionsFrame:IsShown()"))
 check("nothing left unread", L("#NS.UnreadProfessions()") == 0)
 check("card back to normal", L("NS.NextCard().headline") == "Nothing planned", L("NS.NextCard().headline"))
 L("function() GetProfessions = nil; GetProfessionInfo = nil end")()
+
+print("Shared plans while alts may craft")
+L("""function()
+  NS.char.plans = {}; NS.db.shared = { plans = {}, nextPlanID = 1 }
+  NS.AddPlan(7506, 2); NS.AddPlan(2840, 3)
+  NS.settings.useAltRecipes = true; NS.SetPlansShared(true)
+end""")()
+check("sharing on: plans move to the account", L("#NS.db.shared.plans") == 2 and L("#NS.char.plans") == 0)
+check("the model reads the shared plans", L("#NS.Plans()") == 2)
+L("function() NS.AddPlan(2841, 4) end")()
+check("new plans go to the shared list", L("#NS.db.shared.plans") == 3 and L("#NS.char.plans") == 0)
+# another character logs in with plans of its own: they join, the same item folds in
+L("""function()
+  NS.char.plans = { { id = 1, itemID = 7506, qty = 1, made = 0, overrides = { [2841] = 'buy' } },
+                    { id = 2, itemID = 4375, qty = 2, made = 0, overrides = {} } }
+  NS.SyncPlanBook()
+end""")()
+check("alt's plans join at login", L("#NS.db.shared.plans") == 4 and L("#NS.char.plans") == 0, L("#NS.db.shared.plans"))
+check("same item folds into one plan (2 + 1)", L("NS.db.shared.plans[1].qty") == 3 and L("NS.db.shared.plans[1].overrides[2841]") == "buy")
+check("joined plans get fresh ids", L("NS.db.shared.plans[4].id") == 4, L("NS.db.shared.plans[4].id"))
+# The Banker makes the remote; this character holds the materials: they go to the Banker.
+L("""function()
+  ME, BANKER = 'Player-1-0000AAAA', 'Player-1-0000BBBB'
+  NS.db.characters[BANKER].name = 'Banker Vault' -- Forever: first and last name
+  NS.db.characters[ME].recipes[9269] = nil
+  NS.db.characters[BANKER].recipes[9269] = true
+  NS.db.characters[BANKER].incoming = nil
+  SAVEDPLANS, SAVEDNEXT = NS.db.shared.plans, NS.db.shared.nextPlanID
+  NS.db.shared.plans = {}; NS.AddPlan(7506, 1)
+  SAVEDBAGS = BAGS[0]
+  BAGS[0] = { {2841, 6}, {4375, 1}, {814, 2}, {818, 1}, {774, 1} }
+  NS.Recalc()
+end""")()
+check("the remote is the Banker's step", L("NS.model.steps[1].crafter") == L("BANKER") and not L("NS.model.steps[1].mine"))
+check("materials are sent to the Banker", L("NS.model.alloc.mail[ME] and NS.model.alloc.mail[ME][BANKER][2841]") == 6)
+check("nothing is mailed to this character", L("(function() for _, byTo in pairs(NS.model.alloc.mail) do if byTo[ME] then return false end end return true end)()"))
+check("card: mail them to the Banker", L("NS.NextCard().headline") == "Mail 5 items to Banker Vault", L("NS.NextCard().headline"))
+check("its button is about mail, not Craft Next",
+  not L("NS.NextCard().craft") and L("NS.NextCard().action.text") == "Send mail at a mailbox" and not L("NS.NextCard().action.enabled"))
+L("function() NS.RefreshWindow() end")()
+L("function() NS.SelectTab('Shopping'); NS.RefreshWindow(); NS.SelectTab('Tree') end")()
+# Send mail at a mailbox: attach from the bags (a split for a partial stack) and send.
+L("""function()
+  BAGS[0] = { {2841, 10}, {4375, 1}, {814, 2}, {818, 1} } -- 4 bars more than the Banker needs
+  INBOX = { { cod = 0, items = { {774, 1} } } } -- an AH purchase for the Banker, still in the mail
+  CURSOR, SENDING, MAILED = nil, {}, {}
+  C_Container.PickupContainerItem = function(bag, slot) CURSOR = BAGS[bag][slot]; BAGS[bag][slot] = nil end
+  C_Container.SplitContainerItem = function(bag, slot, n) local e = BAGS[bag][slot]; e[2] = e[2] - n; CURSOR = { e[1], n } end
+  ClickSendMailItemButton = function(i) SENDING[i] = CURSOR; CURSOR = nil end
+  local hooked = SendMail
+  SendMail = function(to, ...) local copy = {} for i, a in pairs(SENDING) do copy[i] = a end; MAILED[#MAILED + 1] = { to = to, items = copy }; hooked(to, ...) end
+  FireEvent('MAIL_SHOW'); FlushTimers(); NS.Recalc()
+end""")()
+check("card at the mailbox: take the purchase first", L("NS.NextCard().headline") == "Take 1 item from the mail", L("NS.NextCard().headline"))
+L("function() NS.model.alloc.keep[2841] = 8 end")()
+check("Send mail leaves bag items this character crafts with",
+  L("(function() local s = NS.PendingSends(); return s[1].items[2841] end)()") == 2, L("(function() local s = NS.PendingSends(); return s[1].items[2841] end)()"))
+L("function() NS.model.alloc.keep[2841] = nil end")()
+L("function() NS.SendToAlts(false); FlushTimers() end")()  # takes the purchase out, then sends
+check("one letter to Banker", L("#MAILED") == 1 and L("MAILED[1].to") == "Banker Vault", L("MAILED[1].to"))
+check("5 attachments, 6 bars split off the stack of 10",
+  L("(function() local n, bars = 0, 0 for _, a in pairs(MAILED[1].items) do n = n + 1; if a[1] == 2841 then bars = bars + a[2] end end return n == 5 and bars == 6 end)()"))
+check("4 bars stay in the bags", L("(function() for _, e in pairs(BAGS[0]) do if e[1] == 2841 then return e[2] end end end)()") == 4)
+L("function() FireEvent('MAIL_SEND_SUCCESS'); SENDING = {}; FlushTimers(); FireEvent('MAIL_CLOSED'); FlushTimers() end")()
+check("not sending any more", not L("NS.IsSendingMail()"))
+L("function() BAGS[0] = {}; NS.Recalc() end")()
+check("once sent: counted as the Banker's, nothing to buy or send",
+  L("next(NS.model.alloc.mail) == nil and #NS.model.shopping == 0"), (L("#NS.model.shopping"), L("NS.Count(NS.model.alloc.mail)")))
+check("card: waiting on the Banker", L("NS.NextCard().headline") == "Waiting on Banker Vault", L("NS.NextCard().headline"))
+L("""function()
+  BAGS[0] = SAVEDBAGS; NS.db.characters[BANKER].incoming = nil
+  NS.db.characters[ME].recipes[9269] = true; NS.db.characters[BANKER].recipes[9269] = nil
+  NS.db.shared.plans, NS.db.shared.nextPlanID = SAVEDPLANS, SAVEDNEXT
+end""")()
+L("function() NS.settings.useAltRecipes = false; NS.SetPlansShared(false) end")()
+check("sharing off: this character keeps the plans", L("#NS.char.plans") == 4 and L("#NS.db.shared.plans") == 0)
+L("function() NS.char.plans = {}; NS.Recalc() end")()
 
 print("Leaked globals")
 allowed = {"MerchantFrame", "SubassemblyDB", "SubassemblyCharDB", "SubassemblyFrame", "SubassemblyCraftButton",

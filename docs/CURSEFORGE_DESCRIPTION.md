@@ -18,14 +18,19 @@ gathering the materials and crafting it.
 
 - 🧭 **One panel, one next step.** A compact panel docks beside the profession window, the
   Auction House, your bank or the mailbox. Its **Next** card always says what to do now and
-  holds the one button for it: Craft Next, Search in Auctionator, Grab from bank, Take from mail
-  or Buy from vendor.
+  holds the one button for it: Craft Next, Search in Auctionator, Grab from bank, Take from mail,
+  Send mail or Buy from vendor.
 - 🌳 **The full tree.** Every part and sub-part, with its quantity, its buy price, what it costs
   to make, and what making it **saves** you. Smelting, Engineering and the rest in one plan.
 - 🔀 **Buy | Make, your call.** Each part starts on whichever is cheaper. One click switches it.
   Saving 1c by smelting your own copper? Click **Buy** and move on.
 - 📋 **Several plans at once.** **All plans** (the default) totals everything, shows each plan's
   tree and shops for them all in one trip. Pick one plan to see and shop for just that one.
+  Finished plans can clear themselves (optional).
+- 👥 **Crafting across your alts.** Let alts craft the steps they know and your plans are shared
+  by all your characters. Each step's materials are gathered where they're crafted: the miner
+  smelts and mails the bars, the blacksmith buys their own vendor reagents. What the character
+  you're on can craft itself always comes first.
 - 💰 **Priced like the Forever AH really works.** Lowest listing only, since that's what sells.
   Everything you own counts at its AH value: farmed ore isn't free. Spare output from
   multi-yield recipes is credited at market value. Sale value is after the 5% cut.
@@ -35,9 +40,11 @@ gathering the materials and crafting it.
   straight away. Vendor reagents can be bought for you at the vendor.
 - 📬 **Mail counts.** What's in your mailbox, what you just bought at the AH and what you mailed
   your own characters all count as yours, so you're never told to buy it twice. At a mailbox,
-  **Take from mail** takes only what your plans need (never COD letters or gold).
+  **Take from mail** takes only what your plans need (never COD letters or gold), and
+  **Send mail** mails each alt what it crafts with, addressed and attached for you.
 - 🏦 **Bank grab.** Crafting only uses your bags: one click moves the planned materials out of
-  the bank. Mail and bank can also be emptied automatically when you open them (optional).
+  the bank. Taking from the mail and bank, and sending to alts, can also happen automatically
+  when you open them (optional).
 - 🔧 **Tools and stations.** Recipes that need an Arclight Spanner, a Blacksmith Hammer or an
   Anvil say so. A missing tool goes on the list once, and away from the Anvil the card says
   where to go instead of failing to craft.
@@ -57,7 +64,7 @@ gathering the materials and crafting it.
   it hasn't read yet and **Read** opens each one for you. SkillUpForever can fill in professions
   you haven't opened and alts it has seen.
 - **Alts:** BagBrother/Bagnon or Syndicator for what your alts hold (opt-in), with a list of
-  what to mail. Alts' recipes are opt-in too.
+  who mails what to whom. Alts' recipes are opt-in too.
 - **Minimap:** a standard LibDBIcon button, so button collectors gather it and broker bars
   (Titan Panel, Bazooka, ChocolateBar) can show it. Hide it in Options.
 

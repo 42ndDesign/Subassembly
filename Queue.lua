@@ -175,7 +175,7 @@ end)
 -- ---------------------------------------------------------------------------------------------
 
 local function planFor(itemID)
-  for _, p in ipairs(ns.char.plans) do
+  for _, p in ipairs(ns.Plans()) do
     if p.itemID == itemID and (p.made or 0) < p.qty then return p end
   end
 end
@@ -194,7 +194,11 @@ local function credit(itemID, qty)
   local p = planFor(itemID)
   if not p then return end
   p.made = math.min(p.qty, (p.made or 0) + qty)
-  if p.made >= p.qty then ns.Print(("finished %d x %s."):format(p.qty, ns.ItemName(itemID))) end
+  if p.made >= p.qty then
+    local cleared = ns.settings.autoClearFinished
+    ns.Print(("finished %d x %s%s."):format(p.qty, ns.ItemName(itemID), cleared and " (plan cleared)" or ""))
+    if cleared then ns.RemovePlan(p.id) return end -- fires SUB_PLAN_CHANGED
+  end
   ns.Fire("SUB_PLAN_CHANGED")
 end
 

@@ -103,7 +103,7 @@ shop = NS.Planner.ShoppingRows(alloc)
 """)
 # GUR x2 needs 12 bronze + 2 gizmo (each 2 bronze) = 16 bronze; have 2 bags + 3 bank = 5 -> make 11 -> 6 smelts (1 spare)
 check("grab 3 bronze from bank", lua.eval("alloc.grab[BRONZE_BAR]") == 3, lua.eval("alloc.grab[BRONZE_BAR]"))
-check("mail 4 oil from banker", lua.eval("alloc.mail['Aurless Banker'][OIL]") == 4, lua.eval("alloc.mail['Aurless Banker'] and alloc.mail['Aurless Banker'][OIL]"))
+check("mail 4 oil from banker", lua.eval("alloc.mail['Aurless Banker']['me'][OIL]") == 4, lua.eval("alloc.mail['Aurless Banker'] and alloc.mail['Aurless Banker']['me']"))
 check("GUR step 2 crafts", lua.eval("alloc.steps[9269].crafts") == 2)
 check("gizmo step 2 crafts", lua.eval("alloc.steps[3942].crafts") == 2)
 bronze_crafts = lua.eval("alloc.steps[2659] and alloc.steps[2659].crafts")
@@ -113,6 +113,71 @@ check("last step is GUR", lua.eval("steps[#steps].recipeID") == 9269, lua.eval("
 check("buys copper ore 6", lua.eval("alloc.buy[COPPER_ORE] and alloc.buy[COPPER_ORE].qty") == 6, lua.eval("alloc.buy[COPPER_ORE] and alloc.buy[COPPER_ORE].qty"))
 check("buys tigerseye 2", lua.eval("alloc.buy[TIGER].qty") == 2)
 check("no bronze bars on shopping list", lua.eval("alloc.buy[BRONZE_BAR]") is None)
+
+print("Materials go to the step's crafter")
+# The remote is made by an alt ("smith"); bars and gizmos by this character ("me").
+lua.execute("""
+ctxA = makeCtx()
+ctxA.recipesFor = function(id)
+  local list = {}
+  for _, r in ipairs(BY_OUTPUT[id] or {}) do
+    list[#list + 1] = { recipeID = r.recipeID, recipe = r.recipe, crafter = (id == GUR) and 'smith' or 'me' }
+  end
+  return list
+end
+poolA = { [OIL] = { bags = 0, bank = 0, alts = { { owner = 'smith', n = 2 } } },
+          [TIGER] = { bags = 1, bank = 0, alts = {} },
+          [MALA] = { bags = 0, bank = 0, alts = { { owner = 'banker', n = 1 } } } }
+allocA = NS.Planner.NewAllocation()
+NS.Planner.Allocate(NS.Planner.BuildTree(ctxA, { itemID = GUR, qty = 1 }), { itemID = GUR, qty = 1 }, poolA,
+  { useBank = true, useAlts = true, me = 'me' }, allocA)
+function moved(from, to, id) local f = allocA.mail[from]; local t = f and f[to]; return t and t[id] end
+""")
+check("oil the smith holds isn't mailed anywhere", lua.eval("moved('smith', 'me', OIL)") is None and lua.eval("allocA.buy[OIL]") is None)
+check("tigerseye in my bags is sent to the smith", lua.eval("moved('me', 'smith', TIGER)") == 1)
+check("bars I smelt are sent to the smith (6)", lua.eval("moved('me', 'smith', BRONZE_BAR)") == 6, lua.eval("moved('me', 'smith', BRONZE_BAR)"))
+check("the gizmo I make is sent to the smith", lua.eval("moved('me', 'smith', GIZMO)") == 1)
+check("the banker mails the mala straight to the smith", lua.eval("moved('banker', 'smith', MALA)") == 1 and lua.eval("moved('banker', 'me', MALA)") is None)
+check("my own smelting materials stay with me", lua.eval("allocA.mail['me']['smith'][COPPER_BAR]") is None and lua.eval("allocA.mail['me']['smith'][COPPER_ORE]") is None)
+check("nothing is mailed to me", lua.eval("(function() for from, byTo in pairs(allocA.mail) do if byTo['me'] then return true end end return false end)()") == False)
+lua.execute("""
+poolB = {}
+allocB = NS.Planner.NewAllocation()
+NS.Planner.Allocate(NS.Planner.BuildTree(ctxA, { itemID = GUR, qty = 1 }), { itemID = GUR, qty = 1 }, poolB,
+  { useBank = true, useAlts = true, me = 'me' }, allocB)
+""")
+lua.execute("""
+poolC = { [BRONZE_BAR] = { bags = 6, bank = 0, alts = {} } }
+allocC = NS.Planner.NewAllocation()
+NS.Planner.Allocate(NS.Planner.BuildTree(ctxA, { itemID = GUR, qty = 1 }), { itemID = GUR, qty = 1 }, poolC,
+  { useBank = true, useAlts = true, me = 'me' }, allocC)
+""")
+# 6 bars in my bags; the smith needs 6, my own gizmo 2: the gizmo keeps 2, the smith gets 4 + 2 smelted
+check("my own gizmo keeps 2 of my bars", lua.eval("allocC.keep[BRONZE_BAR]") == 2, lua.eval("allocC.keep[BRONZE_BAR]"))
+check("the smith still gets 6 bars", lua.eval("allocC.mail['me']['smith'][BRONZE_BAR]") == 6, lua.eval("allocC.mail['me']['smith'][BRONZE_BAR]"))
+check("one smelt (2 bars) makes up the difference", lua.eval("allocC.steps[2659].crafts") == 1, lua.eval("allocC.steps[2659].crafts"))
+lua.execute("""
+poolD = { [BRONZE_BAR] = { bags = 2, bank = 0, alts = {} } }
+allocD = NS.Planner.NewAllocation()
+local o = { useBank = true, useAlts = true, me = 'me', hold = true }
+NS.Planner.Allocate(NS.Planner.BuildTree(ctxA, { itemID = GUR, qty = 1 }), { itemID = GUR, qty = 1 }, poolD, o, allocD)
+NS.Planner.Allocate(NS.Planner.BuildTree(ctx, { itemID = GIZMO, qty = 1 }), { itemID = GIZMO, qty = 1 }, poolD, o, allocD)
+NS.Planner.Settle(poolD, o, allocD)
+""")
+check("a later plan's own crafting is served before an earlier plan's alt",
+  lua.eval("allocD.keep[BRONZE_BAR]") == 2 and lua.eval("allocD.mail['me']['smith'][BRONZE_BAR]") == 6,
+  (lua.eval("allocD.keep[BRONZE_BAR]"), lua.eval("allocD.mail['me']['smith'][BRONZE_BAR]")))
+lua.execute("""
+ctxV = makeCtx()
+ctxV.recipesFor = ctxA.recipesFor
+ctxV.buyUnit = function(id) local p = PRICES[id]; if p then return p, (id == OIL) and "vendor" or "AH" end end
+allocV = NS.Planner.NewAllocation()
+NS.Planner.Allocate(NS.Planner.BuildTree(ctxV, { itemID = GUR, qty = 1 }), { itemID = GUR, qty = 1 }, {},
+  { useBank = true, useAlts = true, me = 'me' }, allocV)
+""")
+check("a vendor reagent for the smith's step: the smith buys it", lua.eval("allocV.altBuy.smith and allocV.altBuy.smith[OIL]") == 2)
+check("...not on my shopping list or in the mail", lua.eval("allocV.buy[OIL]") is None and lua.eval("allocV.mail['me']['smith'][OIL]") is None)
+check("what I buy for the smith's craft is sent on", lua.eval("allocB.mail['me']['smith'][OIL]") == 2 and lua.eval("allocB.buy[OIL].qty") == 2)
 
 print("Made counter")
 check("fully made plan returns nil", lua.eval("NS.Planner.BuildTree(ctx, { itemID = GUR, qty = 2, made = 2 })") is None)

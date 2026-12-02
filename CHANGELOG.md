@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.0
+
+- **Plans are shared across your characters** when "Let alts craft steps they know" is on. Every character sees and works on the same plans; plans a character already had join when it logs in (the same item folds into one plan). Turning the option off gives the shared plans back to the character that turned it off.
+- **Materials go where they're crafted.** Each step's materials are gathered at the character who crafts it. If your blacksmith makes the final item, the bars your miner smelts and the AH purchases for it are mailed to the blacksmith, not to whoever is logged in. Alts mail each other directly, and spare output stays with whoever made it.
+- **The character you're on comes first.** Its own crafting gets its bags, mail and bank before anything is mailed to an alt, so you can craft what you can right away.
+- **Vendor reagents for an alt's step are bought by that alt** instead of bought and mailed. Shopping lists them under "<alt> buys from a vendor", and the Next card mentions them while you wait.
+- **Send mail.** At a mailbox, the Next card offers to send each alt what it crafts with: planned items still in the mailbox are taken first, then everything is attached from your bags (splitting stacks as needed), addressed with the alt's full name and sent, up to 12 stacks a letter. Items in your bank are on the Grab from bank list first. Away from a mailbox the card says "Mail N items to <alt>". Shopping groups mail by sender and recipient.
+- New option: **Send alts their materials automatically** when a mailbox opens (after taking from the mail, if that's on). Auto-take and auto-send now wait for the inbox to load.
+- Mail to your own characters is recognized by their full first and last name, and counts as theirs until they open their mailbox (up to 30 days).
+- New option: **Clear finished plans automatically** as soon as their last item is made.
+
 ## v0.3.1
 
 - The quantity counts whole crafts. For a recipe that makes several at once (Mithril Gyro-Shot makes 200), a typed amount rounds up to a whole number of crafts, and - / + and the mouse wheel step one craft at a time (Shift: 10 crafts).

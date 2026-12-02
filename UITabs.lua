@@ -48,7 +48,8 @@ function ns.BuildShoppingPage(page, width)
     if item.kind == "grab" then src = "bank"
     elseif item.kind == "collect" then src = "mailbox"
     elseif item.kind == "incoming" then src = "|cff88bbffon the way|r"
-    elseif item.kind == "mail" then src = item.owner
+    elseif item.kind == "mail" then src = ns.CharName(item.from == ns.CharKey() and item.to or item.from)
+    elseif item.kind == "altbuy" then src = "vendor"
     else
       src = item.source and SOURCE_LABEL[item.source] or "|cffff8040no price|r"
       local q = ns.quotes[item.itemID]
@@ -59,8 +60,20 @@ function ns.BuildShoppingPage(page, width)
     row.src:SetText(src or "")
     local lines
     if item.unit then lines = { { "Each", ns.Money(item.unit) }, { "Total", ns.Money(item.unit * item.qty) } } end
-    if item.kind == "mail" then lines = { "On " .. item.owner .. ": mail it to this character." } end
+    if item.kind == "mail" then
+      local me = ns.CharKey()
+      if item.from == me then
+        lines = { ("Mail it to %s, who crafts with it. Once it's sent, Subassembly counts it as theirs."):format(ns.CharName(item.to)) }
+      elseif item.to == me then
+        lines = { "On " .. ns.CharName(item.from) .. ": mail it to this character." }
+      else
+        lines = { ("On %s: mail it to %s, who crafts with it."):format(ns.CharName(item.from), ns.CharName(item.to)) }
+      end
+    end
     if item.kind == "collect" then lines = { "In your mailbox. Take from mail at any mailbox." } end
+    if item.kind == "altbuy" then
+      lines = { ("Sold by vendors: %s buys it there for their own crafting, no mail needed."):format(ns.CharName(item.owner)) }
+    end
     if item.tool then
       lines = lines or {}
       table.insert(lines, "A tool: one in your bags is enough, and crafting doesn't use it up.")
@@ -96,13 +109,31 @@ function ns.BuildShoppingPage(page, width)
         data[#data + 1] = { section = "Your mailbox" }
         for _, g in ipairs(box) do data[#data + 1] = g end
       end
-      local mails = {}
-      for owner, box in pairs(m.alloc.mail) do
-        for id, n in pairs(box) do mails[#mails + 1] = { kind = "mail", itemID = id, qty = n, owner = owner } end
+      -- mail: one section per sender and recipient; this character's own sends first
+      local me, groups = ns.CharKey(), {}
+      for from, byTo in pairs(m.alloc.mail) do
+        for to, box in pairs(byTo) do
+          local g = { from = from, to = to, rows = {} }
+          for id, n in pairs(box) do g.rows[#g.rows + 1] = { kind = "mail", itemID = id, qty = n, from = from, to = to } end
+          table.sort(g.rows, function(a, b) return a.itemID < b.itemID end)
+          if from == me then g.title, g.order = "Send to " .. ns.CharName(to), 0
+          elseif to == me then g.title, g.order = "Mail from " .. ns.CharName(from), 1
+          else g.title, g.order = ns.CharName(from) .. " mails " .. ns.CharName(to), 2 end
+          groups[#groups + 1] = g
+        end
       end
-      if #mails > 0 then
-        data[#data + 1] = { section = "Mail from your alts" }
-        for _, g in ipairs(mails) do data[#data + 1] = g end
+      table.sort(groups, function(a, b)
+        if a.order ~= b.order then return a.order < b.order end
+        return a.title < b.title
+      end)
+      for _, g in ipairs(groups) do
+        data[#data + 1] = { section = g.title }
+        for _, r in ipairs(g.rows) do data[#data + 1] = r end
+      end
+      -- vendor reagents an alt buys itself (on that character, at any vendor)
+      for who, items in pairs(m.alloc.altBuy or {}) do
+        data[#data + 1] = { section = ns.CharName(who) .. " buys from a vendor" }
+        for id, n in pairs(items) do data[#data + 1] = { kind = "altbuy", itemID = id, qty = n, owner = who } end
       end
       local scopeName = m.scope and ns.ItemName((function()
         for _, e in ipairs(m.plans) do if e.plan.id == m.scope then return e.plan.itemID end end

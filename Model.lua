@@ -39,12 +39,12 @@ function ns.Recalc()
   local ctx = ns.PlannerContext()
   local model = { plans = {}, alloc = Planner.NewAllocation(), wanted = {} }
   local found = false
-  for _, plan in ipairs(ns.char.plans) do if plan.id == scope then found = true end end
+  for _, plan in ipairs(ns.Plans()) do if plan.id == scope then found = true end end
   if not found then scope = nil end
   model.scope = scope
   local function inScope(entry) return scope == nil or entry.plan.id == scope end
 
-  for _, plan in ipairs(ns.char.plans) do
+  for _, plan in ipairs(ns.Plans()) do
     local ok, root = pcall(Planner.BuildTree, ctx, plan)
     if not ok then geterrorhandler()(root); root = nil end
     model.plans[#model.plans + 1] = { plan = plan, root = root, unit = Planner.CraftUnit(ctx, plan.itemID, root) }
@@ -52,10 +52,11 @@ function ns.Recalc()
   end
 
   local pool = ns.BuildPool(model.wanted)
-  local opts = { useBank = ns.settings.useBank, useAlts = ns.settings.useAltInventory }
+  local opts = { useBank = ns.settings.useBank, useAlts = ns.settings.useAltInventory, me = ns.CharKey(), hold = true }
   for _, entry in ipairs(model.plans) do
     if entry.root and inScope(entry) then Planner.Allocate(entry.root, entry.plan, pool, opts, model.alloc) end
   end
+  Planner.Settle(pool, opts, model.alloc) -- alts' needs, once this character's steps are served
 
   local bags = ns.BagCounts()
   local me = ns.CharKey()

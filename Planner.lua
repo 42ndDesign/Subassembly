@@ -184,50 +184,100 @@ end
 -- ---------------------------------------------------------------------------------------------
 
 -- pool = { [itemID] = { bags=n, mail=n, incoming=n, bank=n, alts={ {owner=, n=}, ... } } }
---   (consumed in place). mail: in this character's mailbox; incoming: bought or sent, not seen yet.
--- opts = { useBank=bool, useAlts=bool }
+--   (consumed in place). bags/mail/incoming/bank are this character's; mail: in its mailbox;
+--   incoming: bought or sent, not seen yet. alts: what each other character holds (owner = its
+--   charKey, the same key steps use for crafter).
+-- opts = { useBank=bool, useAlts=bool, me=charKey (this character; default "me") }
+-- Materials are gathered where they're used: a step's reagents at its crafter. What has to
+-- change hands goes into alloc.mail, so a step an alt does gets its materials sent to the alt,
+-- not to whoever is logged in.
 -- Returns an allocation: { grab={[id]=n}, collect={[id]=n} (from the mailbox),
---   incoming={[id]=n}, mail={[owner]={[id]=n}}, buy={[id]={qty=,source=,unit=}},
---   steps={[recipeID]={crafts=,recipe=,crafter=,depth=}}, used={[id]=n} }
+--   incoming={[id]=n}, mail={[from]={[to]={[id]=n}}}, buy={[id]={qty=,source=,unit=}},
+--   steps={[recipeID]={crafts=,recipe=,crafter=,depth=}}, used={[id]=n},
+--   keep={[id]=n} (bag items this character's own steps use: not to be mailed),
+--   altBuy={[charKey]={[id]=n}} (vendor reagents an alt buys for its own steps) }
+-- This character's steps come first: an alt only gets this character's stock once every plan
+-- has had what it can craft here (Planner.Settle), so nothing you could craft now is mailed.
 function Planner.NewAllocation()
-  return { grab = {}, collect = {}, incoming = {}, mail = {}, buy = {}, steps = {}, used = {} }
+  return { grab = {}, collect = {}, incoming = {}, mail = {}, buy = {}, steps = {}, used = {},
+    keep = {}, deferred = {}, altBuy = {} }
 end
 
-local function take(pool, itemID, need, opts, alloc)
+-- n of itemID has to go from one character to another by mail.
+local function addMove(alloc, from, to, itemID, n)
+  if n <= 0 or from == to then return end
+  local byTo = alloc.mail[from]
+  if not byTo then byTo = {}; alloc.mail[from] = byTo end
+  local box = byTo[to]
+  if not box then box = {}; byTo[to] = box end
+  box[itemID] = (box[itemID] or 0) + n
+end
+
+local function altEntry(have, owner, create)
+  for _, a in ipairs(have.alts) do if a.owner == owner then return a end end
+  if create then
+    local a = { owner = owner, n = 0 }
+    have.alts[#have.alts + 1] = a
+    return a
+  end
+end
+
+local function poolEntry(pool, itemID)
+  local p = pool[itemID]
+  if not p then p = { bags = 0, bank = 0, alts = {} }; pool[itemID] = p end
+  p.alts = p.alts or {}
+  return p
+end
+
+-- Takes up to `need` of itemID for use by character `at`; returns what's still missing.
+-- part = "own": only what `at` already holds; "rest": everything else (this character's
+-- stock, mailed on, then other alts'); nil: both.
+local function take(pool, itemID, need, opts, alloc, at, part)
   local have = pool[itemID]
   if not have or need <= 0 then return need end
-  local n = math.min(have.bags or 0, need)
-  if n > 0 then
-    have.bags = have.bags - n; need = need - n
-    alloc.used[itemID] = (alloc.used[itemID] or 0) + n
+  have.alts = have.alts or {}
+  local here = opts.me or "me"
+  local away = at ~= here
+  local function use(n) alloc.used[itemID] = (alloc.used[itemID] or 0) + n end
+  local n
+  -- already with the character who needs it
+  if away and part ~= "rest" then
+    local a = altEntry(have, at)
+    n = a and math.min(a.n or 0, need) or 0
+    if n > 0 then a.n = a.n - n; need = need - n; use(n) end
   end
-  -- already yours, waiting at the mailbox (or on its way there)
+  if away and part == "own" then return need end
+  -- this character's: bags, mailbox, bank (and then mailed on when an alt needs it)
+  n = math.min(have.bags or 0, need)
+  if n > 0 then
+    have.bags = have.bags - n; need = need - n; use(n)
+    if away then addMove(alloc, here, at, itemID, n)
+    else alloc.keep[itemID] = (alloc.keep[itemID] or 0) + n end -- this character crafts with these
+  end
   for _, field in ipairs({ "mail", "incoming" }) do
     n = need > 0 and math.min(have[field] or 0, need) or 0
     if n > 0 then
-      have[field] = have[field] - n; need = need - n
+      have[field] = have[field] - n; need = need - n; use(n)
       local into = field == "mail" and alloc.collect or alloc.incoming
       into[itemID] = (into[itemID] or 0) + n
-      alloc.used[itemID] = (alloc.used[itemID] or 0) + n
+      if away then addMove(alloc, here, at, itemID, n) end
     end
   end
   if need > 0 and opts.useBank then
     n = math.min(have.bank or 0, need)
     if n > 0 then
-      have.bank = have.bank - n; need = need - n
+      have.bank = have.bank - n; need = need - n; use(n)
       alloc.grab[itemID] = (alloc.grab[itemID] or 0) + n
-      alloc.used[itemID] = (alloc.used[itemID] or 0) + n
+      if away then addMove(alloc, here, at, itemID, n) end
     end
   end
-  if need > 0 and opts.useAlts and have.alts then
+  -- other characters mail it to whoever needs it
+  if need > 0 and opts.useAlts then
     for _, alt in ipairs(have.alts) do
-      n = math.min(alt.n or 0, need)
+      n = alt.owner ~= at and math.min(alt.n or 0, need) or 0
       if n > 0 then
-        alt.n = alt.n - n; need = need - n
-        local box = alloc.mail[alt.owner]
-        if not box then box = {}; alloc.mail[alt.owner] = box end
-        box[itemID] = (box[itemID] or 0) + n
-        alloc.used[itemID] = (alloc.used[itemID] or 0) + n
+        alt.n = alt.n - n; need = need - n; use(n)
+        addMove(alloc, alt.owner, at, itemID, n)
       end
       if need <= 0 then break end
     end
@@ -245,40 +295,95 @@ local function addStep(alloc, c, crafts, depth)
   if depth > s.depth then s.depth = depth end
 end
 
-local function allocate(choices, itemID, need, pool, opts, alloc, depth, isRoot, guard)
+local function copy(t) local o = {} for k, v in pairs(t) do o[k] = v end return o end
+
+-- `need` of itemID, wanted by character `at`. settling: a deferred alt need being finished.
+local function allocate(choices, itemID, need, pool, opts, alloc, depth, isRoot, guard, at, settling)
   if need <= 0 then return end
-  if not isRoot then need = take(pool, itemID, need, opts, alloc) end
+  local here = opts.me or "me"
+  if not isRoot then
+    if at == here then
+      need = take(pool, itemID, need, opts, alloc, at)
+    elseif settling then
+      need = take(pool, itemID, need, opts, alloc, at, "rest")
+    else
+      -- an alt's need: what it holds now, the rest once this character's steps have had theirs
+      need = take(pool, itemID, need, opts, alloc, at, "own")
+      if need > 0 then
+        alloc.deferred[#alloc.deferred + 1] = { choices = choices, itemID = itemID, need = need,
+          at = at, depth = depth, guard = copy(guard) }
+      end
+      return
+    end
+  end
   if need <= 0 then return end
   local c = choices[itemID]
   if c and c.choice == "make" and c.recipe and not guard[itemID] then
     local crafts = ceil(need / c.yield)
     addStep(alloc, c, crafts, depth)
+    local by = c.crafter or here
+    if not isRoot then addMove(alloc, by, at, itemID, need) end -- made by one, used by another
     local extra = crafts * c.yield - need
-    if extra > 0 and not isRoot then -- spare output goes back to the pool for other branches
-      local p = pool[itemID] or { bags = 0, bank = 0 }
-      pool[itemID] = p
-      p.bags = (p.bags or 0) + extra
+    if extra > 0 and not isRoot then -- spare output stays with its crafter for other branches
+      local p = poolEntry(pool, itemID)
+      if by == here then p.bags = (p.bags or 0) + extra
+      else local a = altEntry(p, by, true); a.n = a.n + extra end
     end
     guard[itemID] = true
     for _, reagent in ipairs(c.recipe.reagents) do
-      allocate(choices, reagent[1], reagent[2] * crafts, pool, opts, alloc, depth + 1, false, guard)
+      allocate(choices, reagent[1], reagent[2] * crafts, pool, opts, alloc, depth + 1, false, guard, by)
     end
     guard[itemID] = nil
   else
+    if at ~= here and c and c.source == "vendor" then
+      -- any vendor sells it: the alt buys its own rather than this character buying and mailing
+      local list = alloc.altBuy[at]
+      if not list then list = {}; alloc.altBuy[at] = list end
+      list[itemID] = (list[itemID] or 0) + need
+      return
+    end
     local b = alloc.buy[itemID]
     if not b then
       b = { qty = 0, source = c and c.source, unit = c and c.buyUnit }
       alloc.buy[itemID] = b
     end
     b.qty = b.qty + need
+    addMove(alloc, here, at, itemID, need) -- bought here, sent on to an alt that needs it
   end
 end
 
--- Allocates one plan's remaining quantity into alloc (shared across plans).
+-- Allocates one plan's remaining quantity into alloc (shared across plans). With opts.hold,
+-- alts' needs wait for Planner.Settle, so several plans all serve this character first.
 function Planner.Allocate(root, plan, pool, opts, alloc)
   if not root then return alloc end
+  opts = opts or {}
   local choices = Planner.Choices(root)
-  allocate(choices, plan.itemID, root.qty, pool, opts or {}, alloc, 0, true, {})
+  allocate(choices, plan.itemID, root.qty, pool, opts, alloc, 0, true, {}, opts.me or "me")
+  if not opts.hold then Planner.Settle(pool, opts, alloc) end
+  return alloc
+end
+
+-- Finishes the alts' needs: from this character's leftover stock, other alts, then make or buy.
+-- Higher-level items go first (by their deepest place in the tree): making a gizmo here claims
+-- this character's bars before bars wanted as they are get mailed off. Making them can add
+-- steps whose own alt needs queue up again: run in rounds until none are left.
+function Planner.Settle(pool, opts, alloc)
+  opts = opts or {}
+  while #alloc.deferred > 0 do
+    local round = alloc.deferred
+    alloc.deferred = {}
+    for i, d in ipairs(round) do
+      local c = d.choices[d.itemID]
+      d.order, d.level = i, c and c.depth or d.depth
+    end
+    table.sort(round, function(a, b)
+      if a.level ~= b.level then return a.level < b.level end
+      return a.order < b.order
+    end)
+    for _, d in ipairs(round) do
+      allocate(d.choices, d.itemID, d.need, pool, opts, alloc, d.depth, false, d.guard, d.at, true)
+    end
+  end
   return alloc
 end
 

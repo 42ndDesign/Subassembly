@@ -7,11 +7,13 @@ local category
 local CHECKS = {
   { "useBank", "Use items in your bank", "Plan with what's in your bank and offer to move it to your bags." },
   { "useAltInventory", "Use items on your other characters", "Count materials your alts hold (needs BagBrother/Bagnon or Syndicator) and list what to mail." },
-  { "useAltRecipes", "Let alts craft steps they know", "Steps only an alt knows are planned for that alt. Off: only this character's recipes count." },
+  { "useAltRecipes", "Let alts craft steps they know", "Steps only an alt knows are planned for that alt, and your plans are shared by all your characters. Off: only this character's recipes count, and plans go back to being per character (this one keeps the shared plans)." },
   { "useSkillUp", "Read recipes from SkillUpForever", "Fills in recipes for professions you haven't opened yet, and alts it has seen. Your own scans always win." },
   { "vendorAutoBuy", "Buy planned vendor reagents automatically", "When you open a vendor that sells planned reagents, buy them without a click." },
   { "bankAutoGrab", "Take planned materials from the bank automatically", "When you open your bank, move what your plans need into your bags without a click." },
   { "mailAutoTake", "Take planned materials from the mail automatically", "When you open a mailbox, take what your plans need. Leaves everything else, COD letters and gold alone." },
+  { "mailAutoSend", "Send alts their materials automatically", "When you open a mailbox, mail each alt the materials in your bags that its crafting steps need (after taking from the mail, if that's on too). Postage applies." },
+  { "autoClearFinished", "Clear finished plans automatically", "Remove a plan as soon as its last item is made, instead of keeping it as done until you clear it from the plan menu." },
   { "autoQuote", "Live-quote the shopping list when the AH opens", "Walks the real listings for each item and quantity." },
   { "autoOpen", "Open with the profession window, Auction House, bank and mailbox", "Only when you have plans (at the bank or mailbox: only when a plan needs something there)." },
   { "dock", "Dock beside the profession window and Auction House", "Off: the window stays where you drag it." },
@@ -39,6 +41,8 @@ local function build()
       ns.Fire("SUB_SETTINGS_CHANGED")
       if c[1] == "dock" then ns.Dock() end
       if c[1] == "minimapButton" then ns.SetMinimapButtonShown(ns.settings.minimapButton) end
+      if c[1] == "autoClearFinished" and ns.settings.autoClearFinished then ns.ClearFinishedPlans() end
+      if c[1] == "useAltRecipes" then ns.SetPlansShared(ns.settings.useAltRecipes) end
     end)
     boxes[c[1]] = box
     y = y - 28

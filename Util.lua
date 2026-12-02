@@ -95,7 +95,8 @@ end
 
 function ns.CharName(charKey)
   local c = ns.db and ns.db.characters[charKey]
-  return c and c.name or "?"
+  -- an alt only an inventory add-on knows is keyed by its name
+  return c and c.name or (type(charKey) == "string" and not charKey:find("^Player%-") and charKey) or "?"
 end
 
 -- "an Anvil", "a Blacksmith Hammer".
