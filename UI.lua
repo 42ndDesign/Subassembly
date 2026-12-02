@@ -1013,7 +1013,13 @@ function ns.BuildTreePage(page, width)
         ns.SetOverride(entry.plan.id, n.itemID, choice ~= n.auto and choice or nil)
       end)
       local tip
-      if on then tip = (choice == "make" and "Making this." or "Buying this.") .. (n.overridden and " * means you chose it." or "")
+      if on then
+        tip = (choice == "make" and "Making this." or "Buying this.") .. (n.overridden and " * means you chose it." or "")
+        if choice == "make" and n.held and not n.overridden then
+          tip = tip .. " Buying it is now cheaper, but you hold its materials, so it stays on Make."
+        elseif n.steady and not n.overridden then
+          tip = tip .. " The other way is now slightly cheaper, but by too little to switch."
+        end
       elseif possible then tip = "Click to " .. choice .. " it instead."
       else tip = choice == "make" and "No character of yours knows a recipe for it." or "Not on the Auction House or a vendor." end
       W.Tip(b, choice == "make" and "Make" or "Buy", tip)

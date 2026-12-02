@@ -222,6 +222,58 @@ check("tree final craft loses 119", lua.eval("rootS.craftProfit") == -119, lua.e
 check("tree parts profit makes up the rest", lua.eval("rootS.craftProfit + rootS.partsProfit") == lua.eval("rootS.profit"))
 lua.execute("BY_OUTPUT[SHAKER] = nil")
 
+print("Make choice sticks once you hold its materials (truesilver case)")
+# Tin bars start on Make (ore 120 < bar 140). Buying the cheap ore raises the next ore quote to
+# 200: on price alone the bar would flip to Buy and strand the ore you just bought.
+lua.execute("""
+planT = { itemID = BRONZE_BAR, qty = 2, overrides = {} }
+rootT = NS.Planner.BuildTree(ctx, planT)
+NS.Planner.RememberChoices(planT, rootT)
+PT = {}; for k, v in pairs(PRICES) do PT[k] = v end; PT[TIN_ORE] = 200
+ctxT = makeCtx(PT)
+""")
+check("tin bar starts on make", lua.eval("planT.auto[TIN_BAR]") == "make", lua.eval("planT.auto[TIN_BAR]"))
+lua.execute("""
+local function find(node, id)
+  if node.itemID == id then return node end
+  for _, c in ipairs(node.children or {}) do local f = find(c, id); if f then return f end end
+end
+FIND = find
+rootNoOre = NS.Planner.BuildTree(ctxT, planT)
+ctxT.held = function(id) return id == TIN_ORE and 1 or 0 end
+rootOre = NS.Planner.BuildTree(ctxT, planT)
+planFresh = { itemID = BRONZE_BAR, qty = 2, overrides = {} }
+rootFresh = NS.Planner.BuildTree(ctxT, planFresh)
+""")
+check("without the ore, higher ore price flips it to buy", lua.eval("FIND(rootNoOre, TIN_BAR).choice") == "buy")
+check("holding the ore keeps it on make", lua.eval("FIND(rootOre, TIN_BAR).choice") == "make")
+check("kept node is marked held", lua.eval("FIND(rootOre, TIN_BAR).held") is True)
+check("a plan that never chose make follows price", lua.eval("FIND(rootFresh, TIN_BAR).choice") == "buy")
+lua.execute("""
+poolT = { [TIN_ORE] = { bags = 1, bank = 0, alts = {} } }
+allocT = NS.Planner.Allocate(rootOre, planT, poolT, { me = "me" }, NS.Planner.NewAllocation())
+""")
+check("held ore is used, no tin bar bought", lua.eval("allocT.buy[TIN_BAR] == nil and allocT.used[TIN_ORE] == 1"))
+lua.execute("planT.overrides[TIN_BAR] = 'buy'; rootOv = NS.Planner.BuildTree(ctxT, planT)")
+check("choosing Buy still wins", lua.eval("FIND(rootOv, TIN_BAR).choice") == "buy")
+
+print("Near-tie choices don't flip on noise")
+lua.execute("""
+planN = { itemID = BRONZE_BAR, qty = 2, overrides = {} }
+NS.Planner.RememberChoices(planN, NS.Planner.BuildTree(ctx, planN))  -- tin bar: make (120 vs 140)
+PN = {}; for k, v in pairs(PRICES) do PN[k] = v end
+PN[TIN_ORE] = 145                      -- making now 145 vs buying 140: 3.6% worse
+rootN1 = NS.Planner.BuildTree(makeCtx(PN), planN)
+PN[TIN_ORE] = 150                      -- 150 vs 140: 7% worse
+rootN2 = NS.Planner.BuildTree(makeCtx(PN), planN)
+PN[TIN_ORE] = 145
+rootN3 = NS.Planner.BuildTree(makeCtx(PN), { itemID = BRONZE_BAR, qty = 2, overrides = {} })
+""")
+check("within 5%: stays on make", lua.eval("FIND(rootN1, TIN_BAR).choice") == "make")
+check("marked steady", lua.eval("FIND(rootN1, TIN_BAR).steady") is True)
+check("beyond 5%: switches to buy", lua.eval("FIND(rootN2, TIN_BAR).choice") == "buy")
+check("a new plan just takes the cheaper", lua.eval("FIND(rootN3, TIN_BAR).choice") == "buy")
+
 print()
 if failures:
     print(f"{failures} failure(s)")

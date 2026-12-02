@@ -22,8 +22,12 @@ local function mul(a, b) if a == nil or b == nil then return nil end return a * 
 -- Cost tree
 -- ---------------------------------------------------------------------------------------------
 
+-- A part's automatic Buy | Make choice only switches once the other way is this much cheaper
+-- (a fraction of the buy price).
+Planner.SWITCH_MARGIN = 0.05
+
 -- Builds the node for `qty` of itemID. `ancestors` holds the itemIDs above this node (cycle cut).
-local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot)
+local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot, pins)
   local node = {
     itemID = itemID, qty = qty, depth = depth, isRoot = isRoot,
     children = {}, options = {},
@@ -49,7 +53,7 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot)
         yield = yield, crafts = crafts, children = {} }
       local total, complete = 0, true
       for _, reagent in ipairs(recipe.reagents) do
-        local child = buildNode(ctx, reagent[1], reagent[2] * crafts, overrides, ancestors, depth + 1, false)
+        local child = buildNode(ctx, reagent[1], reagent[2] * crafts, overrides, ancestors, depth + 1, false, pins)
         option.children[#option.children + 1] = child
         if child.cost == nil then complete = false else total = total + child.cost end
       end
@@ -83,6 +87,20 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot)
   local auto
   if node.canMake and node.canBuy then
     if node.makeTotal and node.makeTotal < node.buyTotal then auto = "make" else auto = "buy" end
+    local was = pins and pins[itemID]
+    -- Near a tie, keep the plan's last choice: it only switches once the other way is clearly
+    -- cheaper (SWITCH_MARGIN of the buy price), so price noise doesn't flip it back and forth.
+    if was and was ~= auto and node.makeTotal
+      and math.abs(node.buyTotal - node.makeTotal) < node.buyTotal * Planner.SWITCH_MARGIN then
+      auto = was; node.steady = true
+    end
+    -- It was on Make and you hold its materials (likely bought for it): keep making it. Buying
+    -- the cheap listings raises the next quote, and that mustn't strand what you just bought.
+    if auto == "buy" and was == "make" and ctx.held then
+      for _, reagent in ipairs(best.recipe.reagents) do
+        if (ctx.held(reagent[1]) or 0) > 0 then auto = "make"; node.held = true break end
+      end
+    end
   elseif node.canMake then auto = "make"
   else auto = "buy" end
   node.auto = auto
@@ -102,12 +120,15 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot)
   return node
 end
 
--- The tree for one plan: plan = { itemID=, qty=, made=, overrides={ [itemID]="buy"|"make" } }.
+-- The tree for one plan: plan = { itemID=, qty=, made=, overrides={ [itemID]="buy"|"make" },
+--   auto={ [itemID]="buy"|"make" } (the last automatic choices, see Planner.RememberChoices) }.
+-- ctx.held(itemID), when given, is how many you own anywhere: a part that was on Make stays on
+-- Make while you hold any of its materials.
 -- Returns the root node with .profit fields, or nil when nothing is left to make.
 function Planner.BuildTree(ctx, plan)
   local remaining = (plan.qty or 0) - (plan.made or 0)
   if remaining <= 0 then return nil end
-  local root = buildNode(ctx, plan.itemID, remaining, plan.overrides or {}, {}, 0, true)
+  local root = buildNode(ctx, plan.itemID, remaining, plan.overrides or {}, {}, 0, true, plan.auto)
   local sell = ctx.sellUnit(plan.itemID)
   root.sellUnit = sell
   root.revenue = mul(sell, remaining)
@@ -132,6 +153,21 @@ function Planner.BuildTree(ctx, plan)
     end
   end
   return root
+end
+
+-- Saves the tree's automatic choices in plan.auto, for the next BuildTree. Only parts that can
+-- be both bought and made have a choice to remember.
+function Planner.RememberChoices(plan, root)
+  if not root then return end
+  local auto = {}
+  local function visit(node)
+    if node.canMake and node.canBuy and not node.isRoot then auto[node.itemID] = node.auto end
+    for _, opt in ipairs(node.options or {}) do
+      for _, child in ipairs(opt.children) do visit(child) end
+    end
+  end
+  visit(root)
+  plan.auto = auto
 end
 
 -- How many one craft of a plan's item makes: the chosen recipe's yield (the first usable recipe's

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.1
+
+- **Buy | Make choices hold steady.** A plan remembers each part's automatic choice and only switches once the other way is at least 5% cheaper, so near-equal prices (ore vs. bars) no longer flip it back and forth.
+- **What you bought for a part is used.** A part on Make stays on Make while you hold its materials, even if buying becomes cheaper. Before, buying the cheapest ore raised the next ore quote, the bars flipped to Buy, and the queue asked you to buy bars with the ore in your bags.
+- Hover the chosen Buy or Make button to see when it's being held.
+
 ## v0.4.0
 
 - **Plans are shared across your characters** when "Let alts craft steps they know" is on. Every character sees and works on the same plans; plans a character already had join when it logs in (the same item folds into one plan). Turning the option off gives the shared plans back to the character that turned it off.

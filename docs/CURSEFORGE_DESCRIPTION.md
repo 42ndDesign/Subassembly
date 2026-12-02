@@ -23,7 +23,8 @@ gathering the materials and crafting it.
 - 🌳 **The full tree.** Every part and sub-part, with its quantity, its buy price, what it costs
   to make, and what making it **saves** you. Smelting, Engineering and the rest in one plan.
 - 🔀 **Buy | Make, your call.** Each part starts on whichever is cheaper. One click switches it.
-  Saving 1c by smelting your own copper? Click **Buy** and move on.
+  Saving 1c by smelting your own copper? Click **Buy** and move on. Choices hold steady: small
+  price moves don't flip them, and ore you bought to smelt stays on Make.
 - 📋 **Several plans at once.** **All plans** (the default) totals everything, shows each plan's
   tree and shops for them all in one trip. Pick one plan to see and shop for just that one.
   Finished plans can clear themselves (optional).

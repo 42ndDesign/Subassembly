@@ -52,6 +52,24 @@ function ns.Recalc()
   end
 
   local pool = ns.BuildPool(model.wanted)
+  -- What you own anywhere: a part that was on Make stays there while you hold its materials.
+  -- Rebuild the trees that remember a Make choice, now that holdings are known.
+  ctx.held = function(id)
+    local p = pool[id]
+    if not p then return 0 end
+    local n = (p.bags or 0) + (p.mail or 0) + (p.incoming or 0) + (p.bank or 0)
+    for _, a in ipairs(p.alts or {}) do n = n + (a.n or 0) end
+    return n
+  end
+  for _, entry in ipairs(model.plans) do
+    local remembers = false
+    for _, choice in pairs(entry.plan.auto or {}) do if choice == "make" then remembers = true break end end
+    if remembers then
+      local ok, root = pcall(Planner.BuildTree, ctx, entry.plan)
+      if ok then entry.root = root else geterrorhandler()(root) end
+    end
+    Planner.RememberChoices(entry.plan, entry.root)
+  end
   local opts = { useBank = ns.settings.useBank, useAlts = ns.settings.useAltInventory, me = ns.CharKey(), hold = true }
   for _, entry in ipairs(model.plans) do
     if entry.root and inScope(entry) then Planner.Allocate(entry.root, entry.plan, pool, opts, model.alloc) end
