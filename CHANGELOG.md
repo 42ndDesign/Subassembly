@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.5.0
+
+- **Master Chef forecasts extra results.** Subassembly reads each character's rank in the Master Chef Legacy talent (10% per rank of an extra result when cooking). Cooking plans still count crafts: 30 Fried Fish is 30 crafts and materials for 30, and each cast counts one toward the plan however many results it gives. The extras show as a forecast: "~45 expected" on the plan's top row, "Master Chef: expect" in its tooltip, and in the sale value and profit. Opportunities shows the expected yield as "~x1.5". The extras are never planned on: a cooked part used further up the tree counts only once it's in your bags. Ranks are read on login and when talents change; if the talent is known but its rank can't be read, it counts as 30% (what the tooltip says).
+
 ## v0.4.1
 
 - **Buy | Make choices hold steady.** A plan remembers each part's automatic choice and only switches once the other way is at least 5% cheaper, so near-equal prices (ore vs. bars) no longer flip it back and forth.

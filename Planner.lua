@@ -3,7 +3,11 @@
 -- about the game comes in through a context table, so it runs in the offline tests too.
 --
 -- ctx = {
---   recipesFor(itemID)       -> { { recipeID=, recipe=, crafter= }, ... } recipes you may use
+--   recipesFor(itemID)       -> { { recipeID=, recipe=, crafter=, expectedYield= }, ... } recipes
+--                               you may use. expectedYield (optional) forecasts chance extras
+--                               (Master Chef): crafts and materials use the recipe's yield,
+--                               only predicted results and profit use the expected one
+--   yieldFor(recipeID, recipe) -> expected yield for Opportunities (optional)
 --   buyUnit(itemID, qty)     -> copper per unit, source ("AH"|"quote"|"vendor") or nil
 --   sellUnit(itemID)         -> copper per unit after the AH cut, or nil
 -- }
@@ -17,6 +21,16 @@ ns.Planner = Planner
 local ceil, floor, huge = math.ceil, math.floor, math.huge
 
 local function mul(a, b) if a == nil or b == nil then return nil end return a * b end
+
+-- One usable recipe's guaranteed yield, and what one craft makes on average for its crafter.
+local function yieldOf(r)
+  local y = r.recipe.yield
+  return (y and y > 0) and y or 1
+end
+local function expectedOf(r)
+  local y = yieldOf(r)
+  return (r.expectedYield and r.expectedYield > y) and r.expectedYield or y
+end
 
 -- ---------------------------------------------------------------------------------------------
 -- Cost tree
@@ -47,10 +61,10 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot, 
       if ancestors[reagent[1]] then loops = true break end
     end
     if not loops then
-      local yield = (recipe.yield and recipe.yield > 0) and recipe.yield or 1
+      local yield = yieldOf(r)
       local crafts = ceil(qty / yield)
       local option = { recipeID = r.recipeID, recipe = recipe, crafter = r.crafter,
-        yield = yield, crafts = crafts, children = {} }
+        yield = yield, expectedYield = expectedOf(r), crafts = crafts, children = {} }
       local total, complete = 0, true
       for _, reagent in ipairs(recipe.reagents) do
         local child = buildNode(ctx, reagent[1], reagent[2] * crafts, overrides, ancestors, depth + 1, false, pins)
@@ -80,6 +94,9 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot, 
   if best then
     node.recipeID, node.recipe, node.crafter = best.recipeID, best.recipe, best.crafter
     node.crafts, node.yield, node.children = best.crafts, best.yield, best.children
+    node.expectedYield = best.expectedYield
+    -- chance extras on top of the planned crafts (Master Chef); never planned on
+    if best.expectedYield > best.yield then node.bonus = best.crafts * (best.expectedYield - best.yield) end
   end
   if node.buyTotal and node.makeTotal then node.saving = node.buyTotal - node.makeTotal end
 
@@ -131,7 +148,9 @@ function Planner.BuildTree(ctx, plan)
   local root = buildNode(ctx, plan.itemID, remaining, plan.overrides or {}, {}, 0, true, plan.auto)
   local sell = ctx.sellUnit(plan.itemID)
   root.sellUnit = sell
-  root.revenue = mul(sell, remaining)
+  -- revenue counts the expected extra results: a forecast, like every price here
+  root.expectedQty = remaining + (root.choice == "make" and root.bonus or 0)
+  root.revenue = sell and floor(sell * root.expectedQty) or nil
   if root.revenue and root.cost then
     root.profit = root.revenue - root.cost
     root.margin = root.cost > 0 and root.profit / root.cost or nil
@@ -176,7 +195,7 @@ function Planner.CraftUnit(ctx, itemID, root)
   local y = root and root.yield
   if not y then
     local r = (ctx.recipesFor(itemID) or {})[1]
-    y = r and r.recipe.yield
+    y = r and yieldOf(r)
   end
   y = tonumber(y) or 1
   if y > 1 and y == floor(y) then return y end
@@ -472,7 +491,7 @@ local function unitCost(ctx, itemID, memo, visiting)
       total = total + c * reagent[2]
     end
     if ok then
-      local per = total / ((r.recipe.yield and r.recipe.yield > 0) and r.recipe.yield or 1)
+      local per = total / expectedOf(r)
       if not best or per < best then best = per end
     end
   end
@@ -500,7 +519,8 @@ function Planner.Opportunities(ctx, recipes)
         total = total + (ctx.buyUnit(reagent[1], 1) or c) * reagent[2]
         chain = chain + c * reagent[2]
       end
-      local yield = (recipe.yield and recipe.yield > 0) and recipe.yield or 1
+      local yield = ctx.yieldFor and ctx.yieldFor(recipeID, recipe)
+        or ((recipe.yield and recipe.yield > 0) and recipe.yield or 1)
       local sell = ctx.sellUnit(recipe.output)
       local row = { recipeID = recipeID, recipe = recipe, itemID = recipe.output,
         cost = ok and floor(total + 0.5) or nil, chainCost = ok and floor(chain + 0.5) or nil,

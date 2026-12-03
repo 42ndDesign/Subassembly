@@ -202,11 +202,22 @@ local function credit(itemID, qty)
   ns.Fire("SUB_PLAN_CHANGED")
 end
 
+-- Plans count crafts where results are partly chance (Master Chef's extra results on cooking):
+-- each cast counts the recipe's own yield, and the bonus results are extras in your bags.
+local function countsCasts(itemID)
+  local me = ns.CharKey()
+  for _, r in ipairs(ns.RecipesFor(itemID)) do
+    if r.crafter == me and r.expectedYield and r.expectedYield > (r.recipe.yield or 1) then return true end
+  end
+  return false
+end
+
 ns.On("TRADE_SKILL_ITEM_CRAFTED_RESULT", function(data)
   if type(data) ~= "table" then return end
   local itemID, qty = ns.plain(data.itemID), ns.plain(data.quantity)
   if not itemID then return end
   sawResult = true
+  if countsCasts(itemID) then return end -- counted by the cast
   if awaiting[itemID] and awaiting[itemID] > 0 then awaiting[itemID] = awaiting[itemID] - 1 end
   credit(itemID, qty or 1)
 end)
@@ -216,7 +227,9 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
   spellID = ns.plain(spellID)
   if not spellID then return end
   local r = rootRecipe(spellID)
-  if r and not sawResult then
+  if r and countsCasts(r.output) then
+    credit(r.output, math.max(1, math.floor(r.yield or 1)))
+  elseif r and not sawResult then
     -- fallback count when the result event doesn't fire on this client
     local out = r.output
     awaiting[out] = (awaiting[out] or 0) + 1

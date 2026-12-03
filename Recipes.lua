@@ -64,16 +64,105 @@ function ns.CrafterFor(recipeID)
   end
 end
 
--- Usable recipes that make itemID: { { recipeID=, recipe=, crafter= }, ... }
+local function isCooking(recipe)
+  local prof = recipe and recipe.prof
+  if not prof then return false end
+  if prof == "Cooking" then return true end
+  local p = ns.db.professions[prof]
+  return p ~= nil and p.skillLineID == 185
+end
+
+-- What one craft of recipe makes on average for crafter: its yield, plus Master Chef's extra
+-- result chance on cooking (read per character, see ReadMasterChef).
+function ns.ExpectedYield(recipe, crafter)
+  local y = (recipe and recipe.yield and recipe.yield > 0) and recipe.yield or 1
+  local c = crafter and ns.db.characters[crafter]
+  local chance = c and c.masterChef
+  if chance and chance > 0 and isCooking(recipe) then y = y * (1 + chance) end
+  return y
+end
+
+-- Usable recipes that make itemID: { { recipeID=, recipe=, crafter=, expectedYield= }, ... }
+-- expectedYield is a forecast for that crafter (ExpectedYield); plans count crafts at the
+-- recipe's own yield, since Master Chef's extra results are only a chance.
 function ns.RecipesFor(itemID)
   if dirty then rebuild() end
   local out = {}
   for _, id in ipairs(byOutput[itemID] or {}) do
     local crafter = ns.CrafterFor(id)
-    if crafter then out[#out + 1] = { recipeID = id, recipe = ns.db.recipes[id], crafter = crafter } end
+    if crafter then
+      local recipe = ns.db.recipes[id]
+      out[#out + 1] = { recipeID = id, recipe = recipe, crafter = crafter,
+        expectedYield = ns.ExpectedYield(recipe, crafter) }
+    end
   end
   return out
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- Master Chef (Legacy talent, spell 1225457): each rank is a 10% chance of an extra result on
+-- cooking. The rank lives in the Legacy trait trees (1187-1189, one config with tree 1118);
+-- the talent's node carries trait definition 141613 or 135544. The tooltip always says 30%
+-- whatever the rank, so it can't be read from there.
+-- ---------------------------------------------------------------------------------------------
+local MASTER_CHEF_SPELL = 1225457
+local MASTER_CHEF_DEFS = { [135544] = true, [141613] = true }
+local LEGACY_TREES = { 1118, 1187, 1188, 1189 }
+local MASTER_CHEF_PER_RANK = 0.10
+local MASTER_CHEF_UNKNOWN_RANK = 0.30 -- known but the trees didn't answer: what the tooltip says
+
+local function try(f, ...)
+  if not f then return nil end
+  local ok, a = pcall(f, ...)
+  if ok then return a end
+end
+
+-- The chance (0 to 0.5) for the logged-in character, or nil when it can't be told yet.
+function ns.ReadMasterChef()
+  local known = IsPlayerSpell and try(IsPlayerSpell, MASTER_CHEF_SPELL)
+  if known == false then return 0 end
+  local T = C_Traits
+  local rank
+  if T then
+    local seen = {}
+    for _, tree in ipairs(LEGACY_TREES) do
+      local configID = try(T.GetConfigIDByTreeID, tree)
+      local info = configID and not seen[configID] and try(T.GetConfigInfo, configID)
+      if info then
+        seen[configID] = true
+        for _, treeID in ipairs(info.treeIDs or {}) do
+          for _, nodeID in ipairs(try(T.GetTreeNodes, treeID) or {}) do
+            local node = try(T.GetNodeInfo, configID, nodeID)
+            for _, entryID in ipairs(node and node.entryIDs or {}) do
+              local entry = try(T.GetEntryInfo, configID, entryID)
+              if entry and MASTER_CHEF_DEFS[entry.definitionID] then
+                local r = ns.plain(node.activeRank) or 0
+                if not rank or r > rank then rank = r end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  if rank and rank > 0 then return rank * MASTER_CHEF_PER_RANK end
+  if known then return MASTER_CHEF_UNKNOWN_RANK end
+  if rank == 0 then return 0 end
+end
+
+local function updateMasterChef()
+  local c = ns.db and ns.db.characters[ns.CharKey()]
+  if not c then return end
+  local chance = ns.ReadMasterChef()
+  if chance ~= nil and chance ~= c.masterChef then
+    c.masterChef = chance
+    ns.RecipesChanged()
+  end
+end
+ns.On("SUB_LOGIN", function() C_Timer.After(3, updateMasterChef) end)
+ns.On("TRAIT_CONFIG_UPDATED", updateMasterChef)
+ns.On("TRAIT_NODE_CHANGED", function() C_Timer.After(0.5, updateMasterChef) end)
+ns.On("SPELLS_CHANGED", function() C_Timer.After(0.5, updateMasterChef) end)
 
 -- Every recipe a usable character knows: { [recipeID] = recipe }
 function ns.KnownRecipes()

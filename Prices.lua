@@ -281,6 +281,7 @@ end
 function ns.PlannerContext()
   return {
     recipesFor = ns.RecipesFor,
+    yieldFor = function(recipeID, recipe) return ns.ExpectedYield(recipe, ns.CrafterFor(recipeID)) end,
     buyUnit = ns.BuyUnit,
     sellUnit = ns.SellUnit,
   }

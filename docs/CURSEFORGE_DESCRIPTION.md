@@ -35,6 +35,9 @@ gathering the materials and crafting it.
 - 💰 **Priced like the Forever AH really works.** Lowest listing only, since that's what sells.
   Everything you own counts at its AH value: farmed ore isn't free. Spare output from
   multi-yield recipes is credited at market value. Sale value is after the 5% cut.
+- 🍳 **Master Chef aware.** Each character's Master Chef Legacy rank is read from the talent tree.
+  Cooking plans still count crafts, so you buy exactly what they use, and the extra results show
+  as a forecast in the expected yield and profit.
 - 🔎 **Live quotes.** At the Auction House, Subassembly walks the actual listings for the
   quantity you need, so a batch of 30 isn't priced off the one cheap stack.
 - 🛒 **Shopping list.** One click sends it to Auctionator, and at the AH Auctionator searches it

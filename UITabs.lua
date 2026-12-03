@@ -231,7 +231,8 @@ function ns.BuildOpportunitiesPage(page, width)
     row:SetScript("OnLeave", GameTooltip_Hide)
   end, function(row, r)
     row.icon:SetTexture(ns.ItemIcon(r.itemID))
-    local yield = r.recipe.yield and r.recipe.yield ~= 1 and ("  |cffaaaaaax" .. r.recipe.yield .. "|r") or ""
+    local y = ns.ExpectedYield(r.recipe, ns.CrafterFor(r.recipeID))
+    local yield = y ~= 1 and ("  |cffaaaaaa%sx%g|r"):format(y ~= (r.recipe.yield or 1) and "~" or "", y) or ""
     row.name:SetText(ns.ItemName(r.itemID) .. yield)
     row.profit:SetText(r.profit and ns.SignedMoney(r.profit) or "")
     row.margin:SetText(r.margin and (math.floor(r.margin * 100 + 0.5) .. "%") or "")

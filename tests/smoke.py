@@ -655,6 +655,49 @@ L("function() NS.settings.useAltRecipes = false; NS.SetPlansShared(false) end")(
 check("sharing off: this character keeps the plans", L("#NS.char.plans") == 4 and L("#NS.db.shared.plans") == 0)
 L("function() NS.char.plans = {}; NS.Recalc() end")()
 
+print("Master Chef")
+L("""function()
+  -- what the client gave in-game: Legacy config 207797 owns tree 1118; node 110289 at rank 5
+  C_Traits = {
+    GetConfigIDByTreeID = function(tree) if tree == 1118 or tree == 1187 then return 207797 end end,
+    GetConfigInfo = function(id) if id == 207797 then return { treeIDs = { 1118, 1187 } } end end,
+    GetTreeNodes = function(tree) if tree == 1187 then return { 110288, 110289 } end return {} end,
+    GetNodeInfo = function(_, node) return { entryIDs = { node + 26561 }, activeRank = MC_RANK } end,
+    GetEntryInfo = function(_, entry) return { definitionID = entry == 136850 and 141613 or 1 } end,
+  }
+  MC_RANK, MC_KNOWN = 5, true
+  IsPlayerSpell = function(id) return id == 1225457 and MC_KNOWN end
+end""")()
+check("rank 5 reads as 50%", L("NS.ReadMasterChef()") == 0.5, L("NS.ReadMasterChef()"))
+L("function() MC_RANK = 2 end")()
+check("rank 2 reads as 20%", abs(L("NS.ReadMasterChef()") - 0.2) < 1e-9, L("NS.ReadMasterChef()"))
+L("function() MC_KNOWN = false end")()
+check("not known: 0", L("NS.ReadMasterChef()") == 0)
+L("function() MC_KNOWN = true; C_Traits.GetConfigIDByTreeID = function() end end")()
+check("known, trees silent: the tooltip's 30%", L("NS.ReadMasterChef()") == 0.3)
+L("""function()
+  local me = NS.db.characters[NS.CharKey()]
+  me.masterChef = 0.5
+  NS.db.professions.Cooking = NS.db.professions.Cooking or { skillLineID = 185 }
+end""")()
+check("cooking yield 1 -> 1.5 expected", L("NS.ExpectedYield({ yield = 1, prof = 'Cooking' }, NS.CharKey())") == 1.5)
+check("other professions unchanged", L("NS.ExpectedYield({ yield = 2, prof = 'Mining' }, NS.CharKey())") == 2)
+L("""function()
+  NS.db.recipes[818001] = { name = "Fried Fish", output = 818002, yield = 1, prof = "Cooking", reagents = { { 814, 1 } } }
+  NS.db.characters[NS.CharKey()].recipes[818001] = true
+  NS.RecipesChanged()
+  FISHPLAN = NS.AddPlan(818002, 4)
+  FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 818002, quantity = 2 }); FlushTimers()
+end""")()
+check("a proc's result doesn't count toward the plan", (L("FISHPLAN.made") or 0) == 0, L("FISHPLAN.made"))
+L("function() FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', nil, 818001); FlushTimers() end")()
+check("each cast counts one craft", L("FISHPLAN.made") == 1, L("FISHPLAN.made"))
+L("""function()
+  NS.RemovePlan(FISHPLAN.id); NS.db.recipes[818001] = nil
+  NS.db.characters[NS.CharKey()].recipes[818001] = nil; NS.RecipesChanged()
+end""")()
+L("function() NS.db.characters[NS.CharKey()].masterChef = nil; C_Traits = nil; IsPlayerSpell = nil end")()
+
 print("Leaked globals")
 allowed = {"MerchantFrame", "SubassemblyDB", "SubassemblyCharDB", "SubassemblyFrame", "SubassemblyCraftButton",
            "SubassemblyWindowCraftButton", "LibDBIcon10_Subassembly", "SubassemblyProfessionsButton", "SubassemblyAddRecipeButton", "SLASH_SUBASSEMBLY1", "SLASH_SUBASSEMBLY2",

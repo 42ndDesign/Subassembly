@@ -274,6 +274,37 @@ check("marked steady", lua.eval("FIND(rootN1, TIN_BAR).steady") is True)
 check("beyond 5%: switches to buy", lua.eval("FIND(rootN2, TIN_BAR).choice") == "buy")
 check("a new plan just takes the cheaper", lua.eval("FIND(rootN3, TIN_BAR).choice") == "buy")
 
+print("Master Chef (plans count crafts; 1.5 expected results is a forecast)")
+lua.execute(r"""
+FISH, MEAT, FEAST = 9001, 9002, 9003
+RC = {
+  [8001] = { name="Fried Fish", output=FISH, yield=1, prof="Cooking", reagents={{OIL,1}} },
+  [8002] = { name="Feast", output=FEAST, yield=1, prof="Cooking", reagents={{FISH,3}} },
+}
+ctxC = {
+  recipesFor = function(id)
+    for rid, r in pairs(RC) do if r.output == id then return { { recipeID=rid, recipe=r, crafter="me", expectedYield=1.5 } } end end
+    return {}
+  end,
+  buyUnit = function(id) local p = ({ [OIL]=300, [FISH]=1000 })[id]; if p then return p, "AH" end end,
+  sellUnit = function(id) local p = ({ [FISH]=1000, [FEAST]=5000 })[id]; if p then return math.floor(p * 0.95) end end,
+  yieldFor = function() return 1.5 end,
+}
+rootC = NS.Planner.BuildTree(ctxC, { itemID = FISH, qty = 30 })
+rootF = NS.Planner.BuildTree(ctxC, { itemID = FEAST, qty = 2 })
+poolC, allocC = {}, NS.Planner.NewAllocation()
+NS.Planner.Allocate(rootF, { itemID = FEAST, qty = 2 }, poolC, { me = "me" }, allocC)
+opsC = NS.Planner.Opportunities(ctxC, { [8001] = RC[8001] })
+""")
+check("30 fish = 30 crafts", lua.eval("rootC.crafts") == 30, lua.eval("rootC.crafts"))
+check("oil for 30 crafts", lua.eval("rootC.children[1].qty") == 30)
+check("bonus forecast: 15 extra, 45 expected", lua.eval("rootC.bonus") == 15 and lua.eval("rootC.expectedQty") == 45)
+check("revenue on 45 expected", lua.eval("rootC.revenue") == 950 * 45, lua.eval("rootC.revenue"))
+check("craft unit stays 1", lua.eval("NS.Planner.CraftUnit(ctxC, FISH, rootC)") == 1)
+check("2 feasts: 2 crafts, 6 fish crafts (extras not planned on)", lua.eval("allocC.steps[8002].crafts") == 2 and lua.eval("allocC.steps[8001].crafts") == 6,
+      (lua.eval("allocC.steps[8002].crafts"), lua.eval("allocC.steps[8001].crafts")))
+check("opportunity sells 1.5 fish per craft", lua.eval("opsC[1].sell") == 1425, lua.eval("opsC[1].sell"))
+
 print()
 if failures:
     print(f"{failures} failure(s)")

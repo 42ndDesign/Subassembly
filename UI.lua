@@ -934,6 +934,11 @@ local function nodeTooltip(row)
     local m = n.make
     lines[#lines + 1] = { "Make: " .. (n.recipe.name or "?") .. " x" .. n.crafts, ns.Money(n.makeTotal) }
     if n.yield and n.yield ~= 1 then lines[#lines + 1] = { "  yield per craft", n.yield } end
+    if n.bonus then
+      lines[#lines + 1] = { "  Master Chef: expect", ("~%d results (~%g each)"):format(
+        math.floor(n.crafts * n.yield + n.bonus + 0.5), n.expectedYield) }
+      if not n.isRoot then lines[#lines + 1] = "  |cffaaaaaaExtras count once they're in your bags.|r" end
+    end
     if m.leftoverCredit then lines[#lines + 1] = { "  " .. m.leftover .. " spare, credited", ns.Money(m.leftoverCredit) } end
     if n.crafter and n.crafter ~= ns.CharKey() then lines[#lines + 1] = { "  made by", ns.CharName(n.crafter) } end
     if m.incomplete then lines[#lines + 1] = "Some materials have no price." end
@@ -948,7 +953,10 @@ local function nodeTooltip(row)
     lines[#lines + 1] = { "Tool (not used up)", (have and "|cff40ff40" or "|cffff6060") .. tool .. "|r" }
   end
   if n.isRoot then
-    lines[#lines + 1] = { "Sells for (after 5% cut)", ns.Money(n.revenue) }
+    local sells = n.expectedQty and n.expectedQty ~= n.qty
+      and ("Sells for (~%d expected, after 5%% cut)"):format(math.floor(n.expectedQty + 0.5))
+      or "Sells for (after 5% cut)"
+    lines[#lines + 1] = { sells, ns.Money(n.revenue) }
     if n.craftProfit then
       lines[#lines + 1] = { "Final craft", ns.SignedMoney(n.craftProfit) }
       lines[#lines + 1] = { "  vs. its parts at market price", ns.Money(n.craftCost) }
@@ -998,7 +1006,9 @@ function ns.BuildTreePage(page, width)
     end)
     row.icon:ClearAllPoints(); row.icon:SetPoint("LEFT", indent + 14, 0)
     row.icon:SetTexture(ns.ItemIcon(n.itemID))
-    row.name:SetText(ns.ItemName(n.itemID))
+    local expect = n.isRoot and n.bonus and n.choice == "make"
+      and ("  |cffaaaaaa~%d expected|r"):format(math.floor(n.expectedQty + 0.5)) or ""
+    row.name:SetText(ns.ItemName(n.itemID) .. expect)
     if n.choice == "buy" and not n.isRoot then row.name:SetTextColor(0.78, 0.76, 0.7) else row.name:SetTextColor(1, 1, 1) end
     row.need:SetText("×" .. n.qty)
 
