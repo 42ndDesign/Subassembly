@@ -26,6 +26,7 @@ local DEFAULTS = {
     minimapButton = true,    -- show the minimap button (LibDBIcon)
     autoClearFinished = false, -- remove a plan as soon as its last item is made
     opportunitySort = "margin", -- Opportunities order: "margin" or "profit" (per craft)
+    tooltipLastCrafted = true, -- item tooltips show what the last batch you crafted cost each
   },
   recipes = {},      -- [recipeID] = { name, output, yield, reagents={{id,qty}}, prof, profName, icon, src, seen }
   professions = {},  -- [profKey] = { name, skillLineID, spell }

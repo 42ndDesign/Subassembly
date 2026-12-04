@@ -57,3 +57,4 @@ Report back which of the bold questions failed.
 - [ ] Craft something with the Craft Log open: it shows up within a second, priced (no ~).
 - [ ] Crafts from before this version are priced too: their batch tooltip says the prices come from Auctionator's history for that day. Only reagents Auctionator never scanned near that day show ~.
 - [ ] Esc closes it; it remembers where you dragged it.
+- [ ] Hover something you've crafted (in bags, the AH, a chat link): the tooltip has *Last crafted <date>  <cost> each*. Craft another batch: the line updates. The Options checkbox hides it.

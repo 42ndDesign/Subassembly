@@ -423,6 +423,16 @@ L("function() FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast-4', 999999);
 check("other spells and other units aren't logged", L("NS.CraftLogCount()") == L("CL0") + 3)
 check("reagent prices recorded", L("NS.db.craftLog[CL0 + 1].g[1][3]") == 160 and L("NS.db.craftLog[CL0 + 1].g[2][3]") == 140,
       (L("NS.db.craftLog[CL0 + 1].g[1][3]"), L("NS.db.craftLog[CL0 + 1].g[2][3]")))
+check("last crafted: the last batch's cost each", L("(NS.LastCrafted(2841))") == 120 and L("select(3, NS.LastCrafted(2841))") == "then")
+L("""function()
+  TTL = {}
+  GameTooltip.GetItem = function() return "Bronze Bar", "|cffffffff|Hitem:2841::::|h[Bronze Bar]|h|r" end
+  GameTooltip.AddDoubleLine = function(_, l, r) table.insert(TTL, l .. " = " .. r) end
+  RunScript_(GameTooltip, 'OnTooltipSetItem')
+  NS.settings.tooltipLastCrafted = false; RunScript_(GameTooltip, 'OnTooltipSetItem'); NS.settings.tooltipLastCrafted = true
+  GameTooltip.GetItem, GameTooltip.AddDoubleLine = nil, nil
+end""")()
+check("tooltip shows last crafted (once: the option turns it off)", L("#TTL") == 1 and "Last crafted" in L("TTL[1]") and "each" in L("TTL[1]"), L("TTL[1]"))
 L("function() CH = NS.CraftHistory(2841) end")()
 check("history: two casts are one batch", L("#CH.batches") == 1 and L("CH.batches[1].crafts") == 2 and L("CH.made") == 5,
       (L("#CH.batches"), L("CH.made")))

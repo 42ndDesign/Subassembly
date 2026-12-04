@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.8.1
+
+- **"Last crafted" in item tooltips.** Anything you've crafted shows what each one cost in your last batch (reagents priced when you made them) and the date, next to the other add-ons' last bought and sold lines. Options has a checkbox to turn it off.
+
 ## v0.8.0
 
 - **Craft log.** Every craft any of your characters makes is recorded in Subassembly's saved variables: when, which character, the recipe, how many it made (the client's real result when it reports one, Master Chef extras included, else the recipe's yield) and the reagents it used. Tools outside the game can read it to tie each sale back to the craft and what it cost. Only recipes Subassembly has seen are logged, so open each profession window once. The log keeps the newest 20,000 crafts. `/sub status` shows how many are recorded.

@@ -26,10 +26,18 @@ end
 -- The newest cast of each output, for its result event(s): [itemID] = { entry, at }
 local open = {}
 
+-- [itemID] = { entries in log order } for the tooltip; built on first use, kept up to date.
+local byOutput
+
 local function append(entry)
   local l = log()
   l[#l + 1] = entry
-  if #l > MAX_ENTRIES then table.remove(l, 1) end
+  if #l > MAX_ENTRIES then table.remove(l, 1); byOutput = nil end
+  if byOutput then
+    local list = byOutput[entry.o] or {}
+    byOutput[entry.o] = list
+    list[#list + 1] = entry
+  end
 end
 
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
@@ -144,6 +152,33 @@ local function entryCost(e)
   return total, how
 end
 
+-- The last batch of itemID: cost each, when, and how it was priced ("then"/"now"), or nil.
+function ns.LastCrafted(itemID)
+  if not byOutput then
+    byOutput = {}
+    for _, e in ipairs(log()) do
+      if e.o then
+        local list = byOutput[e.o] or {}
+        byOutput[e.o] = list
+        list[#list + 1] = e
+      end
+    end
+  end
+  local list = byOutput[itemID]
+  local last = list and list[#list]
+  if not last then return nil end
+  local cost, made, how, t = 0, 0, "then", last.t
+  for i = #list, 1, -1 do
+    local e = list[i]
+    if e.c ~= last.c or e.r ~= last.r or t - e.t > BATCH_GAP then break end
+    local c, h = entryCost(e)
+    if not c then return nil, last.t end
+    cost, made, t = cost + c, made + (e.n or 1), e.t
+    if h == "now" then how = "now" end
+  end
+  return made > 0 and cost / made or nil, last.t, how
+end
+
 -- Crafted items, most recently made first: { {itemID=, made=, recent=, last=}, ... }
 function ns.CraftLogItems()
   local byItem, out = {}, {}
@@ -244,4 +279,37 @@ function ns.CraftHistory(itemID)
   h.ahNow = ns.ScanPrice and ns.ScanPrice(itemID)
   if h.ahNow and h.avgEach then h.saves = h.ahNow - h.avgEach end
   return h
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Item tooltips: "Last crafted  1g 2s each (Dec 4)"
+-- ---------------------------------------------------------------------------------------------
+local function addTooltipLine(tooltip, itemID)
+  if not ns.settings or not ns.settings.tooltipLastCrafted or not itemID then return end
+  local each, t, how = ns.LastCrafted(itemID)
+  if not t then return end
+  local right = each and (ns.Money(each) .. (how == "now" and "~" or "") .. " each") or "|cff888888no price|r"
+  tooltip:AddDoubleLine("Last crafted " .. date("%b %d", t), right, 1, 0.82, 0, 1, 1, 1)
+  tooltip:Show()
+end
+
+local function itemIDFromLink(link)
+  return link and tonumber(link:match("item:(%d+)"))
+end
+
+if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+  TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+    if tooltip.IsForbidden and tooltip:IsForbidden() then return end
+    local id = data and ns.plain(data.id)
+    if not id and tooltip.GetItem then id = itemIDFromLink(select(2, tooltip:GetItem())) end
+    addTooltipLine(tooltip, id)
+  end)
+elseif GameTooltip and GameTooltip.HookScript then
+  for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
+    if tip then
+      tip:HookScript("OnTooltipSetItem", function(self)
+        addTooltipLine(self, itemIDFromLink(select(2, self:GetItem())))
+      end)
+    end
+  end
 end
