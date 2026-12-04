@@ -22,6 +22,7 @@ Frame.__index = function(t, k)
   return function() end      -- any other method: no-op
 end
 local allFrames, eventFrames = {}, {}
+function ALLFRAMES() return allFrames end
 local function newFrame(kind, name, parent)
   local f = setmetatable({ _kind = kind, _shown = true, _scripts = {}, _hooks = {}, _attr = {}, _text = "", _name = name,
     _parent = parent }, Frame)
@@ -277,7 +278,7 @@ check("first step is mining", L("NS.model.steps[1].prof") == "Mining")
 print("Window")
 L("function() NS.ShowWindow(); FlushTimers() end")()
 check("window exists", L("SubassemblyFrame ~= nil"))
-for tab in ("Tree", "Shopping", "Queue", "Opportunities"):
+for tab in ("Tree", "Shopping", "Queue", "Opportunities", "Lists"):
     L(f"function() NS.SelectTab('{tab}') end")()
 check("tabs render without errors", True)
 check("profit tile set", "+" in str(L("SubassemblyFrame.profitText:GetText()")), L("SubassemblyFrame.profitText:GetText()"))
@@ -697,6 +698,81 @@ L("""function()
   NS.db.characters[NS.CharKey()].recipes[818001] = nil; NS.RecipesChanged()
 end""")()
 L("function() NS.db.characters[NS.CharKey()].masterChef = nil; C_Traits = nil; IsPlayerSpell = nil end")()
+
+print("Lists")
+L("""function()
+  BAGS[0] = { {2841, 7} }; NS.char.bank = { [2841] = 3 }; NS.char.inbox = {}
+  NS.settings.useAltInventory = false
+  C_Item.GetItemID = function(loc) return loc.itemID end
+  OWNED = { { itemKey = { itemID = 2841 }, quantity = 4, status = 0, timeLeftSeconds = 3600 },
+            { itemKey = { itemID = 2841 }, quantity = 9, status = 1, timeLeftSeconds = 3600 },
+            { itemKey = { itemID = 7506 }, quantity = 1, status = 0, timeLeftSeconds = 7200 } }
+  C_AuctionHouse = {
+    QueryOwnedAuctions = function() QUERIED = (QUERIED or 0) + 1 end,
+    GetNumOwnedAuctions = function() return #OWNED end,
+    GetOwnedAuctionInfo = function(i) return OWNED[i] end,
+    PostCommodity = function() end, PostItem = function() end,
+  }
+  FireEvent('AUCTION_HOUSE_SHOW'); FlushTimers(); FireEvent('OWNED_AUCTIONS_UPDATED'); FlushTimers()
+end""")()
+check("owned auctions queried at the AH", (L("QUERIED") or 0) >= 1)
+check("active auctions recorded, sold ones not", L("NS.AuctionCounts()[2841].n") == 4, L("NS.AuctionCounts()[2841] and NS.AuctionCounts()[2841].n"))
+L("function() C_AuctionHouse.PostCommodity({ itemID = 2841 }, 2, 5, 100) end")()
+check("posting adds to it straight away", L("NS.AuctionCounts()[2841].n") == 9, L("NS.AuctionCounts()[2841].n"))
+L("function() FireEvent('AUCTION_HOUSE_CLOSED') end")()
+check("expired auctions stop counting", (lambda: (L("function() local a = NS.db.characters[NS.CharKey()].auctions; a.items[1].expires = time() - 1 end")(), L("NS.AuctionCounts()[2841].n"))[1])() == 5)
+L("""function()
+  LIST = NS.CreateList("Weekly")
+  NS.AddToList(LIST.id, 2841)
+  NS.SetListTarget(LIST.id, 2841, 30)
+  NS.SetListTarget(LIST.id, 7506, 3)
+  NS.SetListTarget(LIST.id, 9999, 5)
+  ROWS = NS.ListRows(LIST)
+end""")()
+check("list keeps 3 items", L("#LIST.items") == 3)
+check("bronze stock: 7 bags + 3 bank, 5 on the AH", L("ROWS[1].stock.have") == 10 and L("ROWS[1].stock.ah") == 5, (L("ROWS[1].stock.have"), L("ROWS[1].stock.ah")))
+check("bronze short 15: 8 crafts of 2", L("ROWS[1].line.short") == 15 and L("ROWS[1].line.crafts") == 8 and L("ROWS[1].line.add") == 16)
+check("unknown recipe has no line", L("ROWS[3].line == nil and ROWS[3].short == 5"))
+L("""function()
+  NS.AddPlan(7506, 1); FlushTimers()
+  SUM = NS.PlanList(LIST.id, false); FlushTimers()
+end""")()
+check("restock: bronze is a new plan of 16", L("(function() for _, p in ipairs(NS.Plans()) do if p.itemID == 2841 then return p.qty end end end)()") == 16)
+check("restock: remote plan raised from 1 to 2", L("(function() for _, p in ipairs(NS.Plans()) do if p.itemID == 7506 then return p.qty end end end)()") == 2)
+check("restock summary", L("SUM.new") == 1 and L("SUM.raised") == 1 and L("SUM.noRecipe") == 1, (L("SUM.new"), L("SUM.raised"), L("SUM.noRecipe")))
+L("function() SUM = NS.PlanList(LIST.id, false); FlushTimers() end")()
+check("restocking again changes nothing", L("SUM.new") == 0 and L("SUM.raised") == 0 and L("SUM.covered") == 2)
+L("function() SUM = NS.PlanList(LIST.id, true); FlushTimers() end")()
+check("full amounts: bronze raised to 30", L("(function() for _, p in ipairs(NS.Plans()) do if p.itemID == 2841 then return p.qty end end end)()") == 30)
+L("function() NS.ShowWindow(); NS.SelectTab('Lists'); NS.RefreshWindow() end")()
+check("Lists tab renders", True)
+L("function() NS.char.plans = {}; SAVED = NS.SaveListFromPlans() end")()
+check("no plans: nothing saved", L("SAVED == nil"))
+L("function() NS.AddPlan(7506, 2); SAVED = NS.SaveListFromPlans(); FlushTimers() end")()
+check("plans saved as a list", L("SAVED and #SAVED.items == 1 and SAVED.items[1].target == 2"))
+L("function() NS.DeleteList(SAVED.id); NS.DeleteList(LIST.id); NS.char.plans = {}; C_AuctionHouse = nil; FlushTimers() end")()
+check("lists deleted", L("#NS.db.lists") == 0)
+
+print("Plan menu past 14 plans")
+L("""function()
+  NS.char.plans = {}
+  for i = 1, 20 do NS.AddPlan(100000 + i, 1) end
+  NS.Recalc(); NS.ShowWindow(); SubassemblyFrame.menu:Refresh()
+end""")()
+check("menu shows the first 14 plans", L("SubassemblyFrame.menu.rows[15]:IsShown()"))
+L("function() SubassemblyFrame.menu:GetScript('OnMouseWheel')(SubassemblyFrame.menu, -1) end")()
+L("function() SubassemblyFrame.menu:GetScript('OnMouseWheel')(SubassemblyFrame.menu, -5) end")()
+check("scrolling reaches plan 20", L("SubassemblyFrame.menu.rows[15].name:GetText()") == L("NS.ItemName(NS.model.plans[20].plan.itemID)"),
+      L("SubassemblyFrame.menu.rows[15].name:GetText()"))
+
+L("""function()
+  CLEARALL = nil
+  for _, f in ipairs(ALLFRAMES()) do if f._text == "Clear all" then CLEARALL = f end end
+  CLEARALL:Click()
+end""")()
+check("Clear all asks first", L("#NS.Plans()") == 20)
+L("function() CLEARALL:Click(); FlushTimers() end")()
+check("second click clears every plan", L("#NS.Plans()") == 0)
 
 print("Leaked globals")
 allowed = {"MerchantFrame", "SubassemblyDB", "SubassemblyCharDB", "SubassemblyFrame", "SubassemblyCraftButton",

@@ -1,7 +1,7 @@
 -- The main window: a narrow panel that docks beside the profession window or the AH.
 -- Top to bottom: plan picker + quantity, Cost/Sells/Profit tiles, the "Next" card (the one
 -- bright button: Craft Next, or the errand for the window you have open), view tabs (Tree,
--- Shopping, Queue, Opportunities) and a footer. Also the Tree view itself.
+-- Shopping, Queue, Opportunities, Lists) and a footer. Also the Tree view itself.
 local _, ns = ...
 local W = ns.W
 local unpack = unpack or table.unpack
@@ -11,7 +11,7 @@ local PAD = 10
 local INNER = WIDTH - 2 * PAD
 local frame, tabs, pages, current = nil, {}, {}, nil
 local autoOpened, hiddenForCombat = false, false
-local VIEWS = { "Tree", "Shopping", "Queue", "Opportunities" }
+local VIEWS = { "Tree", "Shopping", "Queue", "Opportunities", "Lists" }
 
 -- ---------------------------------------------------------------------------------------------
 -- Window position and docking
@@ -418,7 +418,7 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Plan menu (drops down from the picker)
 -- ---------------------------------------------------------------------------------------------
-local MENU_ROWS = 9 -- All plans + 8
+local MENU_ROWS = 15 -- All plans + 14; more scroll with the mouse wheel
 
 local function buildMenu()
   local menu = W.Panel(frame, { 0.05, 0.045, 0.035, 0.98 }, W.COLOR.trim)
@@ -443,9 +443,33 @@ local function buildMenu()
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0); row.name:SetPoint("RIGHT", row.count, "LEFT", -4, 0)
     menu.rows[i] = row
   end
-  local add = W.FlatButton(menu, "+ Selected recipe", 120, 20, "quiet")
-  local clear = W.FlatButton(menu, "Clear finished", 106, 20, "quiet")
-  local reset = W.FlatButton(menu, "Reset choices", 106, 20, "quiet")
+  -- past MENU_ROWS - 1 plans, the wheel scrolls the plans (All plans stays on top)
+  local offset = 0
+  local more = W.Text(menu, "GameFontDisableSmall")
+  menu:EnableMouseWheel(true)
+  menu:SetScript("OnMouseWheel", function(self, delta)
+    local plans = ns.model and ns.model.plans or {}
+    local maxOffset = math.max(0, #plans - (MENU_ROWS - 1))
+    offset = math.max(0, math.min(maxOffset, offset - delta * 3))
+    self:Refresh()
+  end)
+  local add = W.FlatButton(menu, "+ Selected recipe", 112, 20, "quiet")
+  local clear = W.FlatButton(menu, "Clear finished", 94, 20, "quiet")
+  local reset = W.FlatButton(menu, "Reset choices", 94, 20, "quiet")
+  local clearAll = W.FlatButton(menu, "Clear all", 64, 20, "quiet")
+  local armed = false -- Clear all asks for a second click
+  clearAll:SetScript("OnClick", function(self)
+    if armed then
+      armed = false
+      self:SetText("Clear all")
+      ns.ClearAllPlans()
+      return
+    end
+    armed = true
+    self:SetText("Sure?")
+    C_Timer.After(3, function() if armed then armed = false; self:SetText("Clear all") end end)
+  end)
+  W.Tip(clearAll, "Clear all", "Remove every plan. Click twice. Your lists are kept, so Restock can plan them again.")
   add:SetScript("OnClick", function()
     ns.AddSelectedRecipe(ns.CreateBoxQty())
   end)
@@ -461,8 +485,9 @@ local function buildMenu()
     local plans = ns.model and ns.model.plans or {}
     local scope = ns.Scope()
     local shown = math.min(#plans + 1, MENU_ROWS)
+    offset = math.max(0, math.min(offset, #plans - (MENU_ROWS - 1)))
     for i, row in ipairs(self.rows) do
-      local e = plans[i - 1]
+      local e = i > 1 and plans[offset + i - 1]
       if i == 1 then
         row.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
         row.name:SetText("All plans")
@@ -487,9 +512,20 @@ local function buildMenu()
       end
     end
     local y = -6 - shown * 22 - 6
+    if #plans > MENU_ROWS - 1 then
+      local last = math.min(#plans, offset + MENU_ROWS - 1)
+      more:SetText(("Plans %d-%d of %d · scroll for more"):format(offset + 1, last, #plans))
+      more:ClearAllPoints(); more:SetPoint("TOPLEFT", 10, y + 2)
+      more:Show()
+      y = y - 14
+    else
+      more:Hide()
+    end
     add:ClearAllPoints(); add:SetPoint("TOPLEFT", 6, y)
     clear:ClearAllPoints(); clear:SetPoint("LEFT", add, "RIGHT", 6, 0)
     reset:ClearAllPoints(); reset:SetPoint("LEFT", clear, "RIGHT", 6, 0)
+    clearAll:ClearAllPoints(); clearAll:SetPoint("LEFT", reset, "RIGHT", 6, 0)
+    clearAll:SetEnabled(#plans > 0)
     add:SetEnabled(ns.SelectedRecipeOutput() ~= nil)
     self:SetHeight(-y + 26)
   end
@@ -655,8 +691,10 @@ local function build()
 
   -- view tabs
   local tx = PAD
-  local TAB_W = { Tree = 62, Shopping = 98, Queue = 80, Opportunities = 112 }
-  local scale = (INNER - 2 * (#VIEWS - 1)) / 352
+  local TAB_W = { Tree = 54, Shopping = 92, Queue = 72, Opportunities = 112, Lists = 56 }
+  local sum = 0
+  for _, name in ipairs(VIEWS) do sum = sum + TAB_W[name] end
+  local scale = (INNER - 2 * (#VIEWS - 1)) / sum
   for _, name in ipairs(VIEWS) do
     local w = math.floor(TAB_W[name] * scale)
     local tab = W.FlatButton(frame, name, w, 24, "tabOff")
@@ -806,15 +844,21 @@ function ns.AddSelectedRecipe(crafts)
   return plan
 end
 
--- A planner toggle in the profession window's top-right corner, and "Add to Subassembly" at
--- the bottom-left of the recipe details.
+-- A small planner toggle in the profession window's title bar, left of its minimize and close
+-- buttons, and "Add to Subassembly" at the bottom-left of the recipe details.
 local function addProfessionsButtons(f)
   if not f or _G.SubassemblyProfessionsButton then return end
-  local b = CreateFrame("Button", "SubassemblyProfessionsButton", f, "UIPanelButtonTemplate")
-  b:SetSize(96, 20)
-  b:SetText("Subassembly")
-  b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -64, -26)
-  b:SetFrameStrata("HIGH")
+  local b = CreateFrame("Button", "SubassemblyProfessionsButton", f)
+  b:SetSize(18, 18)
+  local neighbour = f.MaximizeMinimize or f.CloseButton
+  if neighbour then b:SetPoint("RIGHT", neighbour, "LEFT", -2, 0)
+  else b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -50, -3) end
+  b:SetFrameLevel((f:GetFrameLevel() or 0) + 510) -- above the title bar art
+  b:SetNormalTexture("Interface\\AddOns\\Subassembly\\media\\icon")
+  b:SetPushedTexture("Interface\\AddOns\\Subassembly\\media\\icon")
+  local pushed = b.GetPushedTexture and b:GetPushedTexture()
+  if pushed then pushed:SetVertexColor(0.7, 0.7, 0.7) end
+  b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
   b:SetScript("OnClick", function() ns.ToggleWindow() end)
   W.Tip(b, "Subassembly", "Open or close the crafting planner.")
 

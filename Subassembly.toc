@@ -27,6 +27,7 @@ Mail.lua
 Model.lua
 Queue.lua
 Logistics.lua
+Lists.lua
 UIWidgets.lua
 UI.lua
 UITabs.lua

@@ -19,10 +19,11 @@ from, and [docs/SPEC.md](docs/SPEC.md) for the design.
 | `Recipes.lua` | Reads profession windows into the recipe cache; optional SkillUpForever import |
 | `Prices.lua` | Price providers (Auctionator / TSM / Countinghouse), vendor prices, live AH quotes |
 | `Inventory.lua` | Bags, bank, alts (BagBrother / Syndicator) |
-| `Mail.lua` | Mailbox: what's waiting or on the way, Take from mail |
+| `Mail.lua` | Mailbox: what's waiting or on the way, Take from mail, Send mail to alts |
 | `Model.lua` | Builds the live model from all of the above |
 | `Queue.lua` | Craft Next secure button, profession opening, progress, diagnostics |
 | `Logistics.lua` | Auctionator shopping list, quotes, bank grab, vendor buying |
+| `Lists.lua` | Lists with target stock, own-auction tracking, Restock |
 | `UI*.lua`, `Options.lua` | Docked panel (plan picker, Next card, Tree/Shopping/Queue/Opportunities views), options panel |
 | `Minimap.lua` | Minimap button (LibDataBroker launcher shown by LibDBIcon) |
 | `Libs/` | Embedded libraries, unmodified: LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0 |

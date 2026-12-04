@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.0
+
+- **Lists: target stock.** A list is a saved set of end products, each with how many you want in stock. The new Lists tab shows each item's target, what you have (bags, bank, mail and what's on its way, plus your alts through BagBrother/Bagnon or Syndicator), what's on the Auction House and how many to make. **Plan full amounts** plans every item at its target; **Restock** plans only what's short. Both work in whole crafts, count cooking at your Master Chef expected yield, and raise a plan you already have rather than add a second one, never lowering it. Add items by dragging them onto the list or by item ID, or save your current plans as a list.
+- **Your auctions count as stock.** Each character's own auctions are read whenever it opens the Auction House, and anything you post is added straight away. Whether an auction sold is only known at the next visit; an auction past its end time stops counting, since it's back in the mail.
+- The plans menu has **Clear all** (click twice) to remove every plan.
+- The plans menu shows 14 plans and scrolls with the mouse wheel past that (it stopped at 8). The Lists picker scrolls the same way.
+- The profession window's Subassembly button is now a small icon in its title bar, beside the minimize and close buttons.
+
 ## v0.5.0
 
 - **Master Chef forecasts extra results.** Subassembly reads each character's rank in the Master Chef Legacy talent (10% per rank of an extra result when cooking). Cooking plans still count crafts: 30 Fried Fish is 30 crafts and materials for 30, and each cast counts one toward the plan however many results it gives. The extras show as a forecast: "~45 expected" on the plan's top row, "Master Chef: expect" in its tooltip, and in the sale value and profit. Opportunities shows the expected yield as "~x1.5". The extras are never planned on: a cooked part used further up the tree counts only once it's in your bags. Ranks are read on login and when talents change; if the talent is known but its rank can't be read, it counts as 30% (what the tooltip says).

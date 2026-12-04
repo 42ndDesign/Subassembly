@@ -305,6 +305,27 @@ check("2 feasts: 2 crafts, 6 fish crafts (extras not planned on)", lua.eval("all
       (lua.eval("allocC.steps[8002].crafts"), lua.eval("allocC.steps[8001].crafts")))
 check("opportunity sells 1.5 fish per craft", lua.eval("opsC[1].sell") == 1425, lua.eval("opsC[1].sell"))
 
+print("Lists: restock math")
+lua.execute("""
+RL = NS.Planner.RestockLine
+r1 = RL(40, 12, 1, 1, nil)
+r2 = RL(40, 12, 1, 1.5, nil)
+r3 = RL(4000, 2000, 200, 200, nil)
+r4 = RL(4000, 2001, 200, 200, nil)
+r5 = RL(40, 12, 1, 1, { qty = 30, made = 10 })
+r6 = RL(40, 12, 1, 1, { qty = 40, made = 0 })
+r7 = RL(20, 30, 1, 1, nil)
+r8 = RL(40, 0, 1, 1.5, nil)
+""")
+check("28 short, 28 crafts", lua.eval("r1.short") == 28 and lua.eval("r1.add") == 28)
+check("Master Chef: 28 short at 1.5 = 19 crafts", lua.eval("r2.crafts") == 19 and lua.eval("r2.add") == 19, lua.eval("r2.crafts"))
+check("shells: 2000 short = 10 crafts of 200", lua.eval("r3.crafts") == 10 and lua.eval("r3.add") == 2000)
+check("1999 short still 10 whole crafts", lua.eval("r4.crafts") == 10 and lua.eval("r4.add") == 2000)
+check("existing plan with 20 left: raised by 8", lua.eval("r5.add") == 8, lua.eval("r5.add"))
+check("existing plan already covers it: not raised", lua.eval("r6.add") == 0)
+check("over target: nothing", lua.eval("r7.short") == 0 and lua.eval("r7.add") == 0)
+check("full amount 40 at 1.5 = 27 crafts", lua.eval("r8.crafts") == 27)
+
 print()
 if failures:
     print(f"{failures} failure(s)")

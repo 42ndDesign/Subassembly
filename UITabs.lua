@@ -291,3 +291,326 @@ function ns.BuildOpportunitiesPage(page, width)
     apply()
   end
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- Lists: saved end products with a target stock; plan them in full or restock what's short
+-- ---------------------------------------------------------------------------------------------
+local LIST_MENU_ROWS = 12 -- more scroll with the mouse wheel
+
+function ns.BuildListsPage(page, width)
+  page.hint = "Targets are what you want in stock, counting your auctions."
+  local rowW = width - 24
+
+  -- list picker, Rename, Delete
+  local sel = CreateFrame("Button", nil, page, W.BACKDROP_TEMPLATE)
+  W.SetBackdrop(sel, W.COLOR.panel, W.COLOR.dimTrim)
+  sel:SetSize(width - 132, 22)
+  sel:SetPoint("TOPLEFT", 0, -1)
+  local selHl = sel:CreateTexture(nil, "HIGHLIGHT"); selHl:SetAllPoints(); selHl:SetColorTexture(1, 0.85, 0.4, 0.06)
+  sel.arrow = sel:CreateTexture(nil, "ARTWORK")
+  sel.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+  sel.arrow:SetSize(12, 12)
+  sel.arrow:SetPoint("RIGHT", -6, -2)
+  sel.name = W.Text(sel, "GameFontNormal")
+  sel.name:SetPoint("LEFT", 6, 0)
+  sel.sub = W.Text(sel, "GameFontDisableSmall", "RIGHT")
+  sel.sub:SetPoint("RIGHT", sel.arrow, "LEFT", -6, 0)
+  sel.name:SetPoint("RIGHT", sel.sub, "LEFT", -6, 0)
+  W.Tip(sel, "Lists", "Switch list, save your current plans as a list, or start an empty one.")
+
+  local rename = W.FlatButton(page, "Rename", 60, 22, "quiet")
+  rename:SetPoint("LEFT", sel, "RIGHT", 6, 0)
+  local delete = W.FlatButton(page, "Delete", 60, 22, "quiet")
+  delete:SetPoint("LEFT", rename, "RIGHT", 6, 0)
+  W.Tip(delete, "Delete list", "Click twice to delete this list. Your plans stay as they are.")
+
+  local nameBox = W.EditBox(page, width - 140)
+  nameBox:SetPoint("TOPLEFT", 6, -2)
+  nameBox:Hide()
+  nameBox:SetScript("OnEnterPressed", function(self)
+    local l = ns.SelectedList()
+    if l then ns.RenameList(l.id, self:GetText()) end
+    self:ClearFocus()
+  end)
+  nameBox:SetScript("OnEditFocusLost", function(self) self:Hide(); sel:Show() end)
+  rename:SetScript("OnClick", function()
+    local l = ns.SelectedList()
+    if not l then return end
+    sel:Hide()
+    nameBox:SetText(l.name)
+    nameBox:Show()
+    nameBox:SetFocus()
+    nameBox:HighlightText()
+  end)
+
+  local armed -- Delete asks for a second click
+  delete:SetScript("OnClick", function(self)
+    local l = ns.SelectedList()
+    if not l then return end
+    if armed == l.id then
+      armed = nil
+      ns.DeleteList(l.id)
+      return
+    end
+    armed = l.id
+    self:SetText("Sure?")
+    C_Timer.After(3, function() if armed == l.id then armed = nil; self:SetText("Delete") end end)
+  end)
+
+  -- the picker's menu
+  local menu = W.Panel(page, { 0.05, 0.045, 0.035, 0.98 }, W.COLOR.trim)
+  menu:SetFrameStrata("DIALOG")
+  menu:SetWidth(width)
+  menu:SetPoint("TOPLEFT", sel, "BOTTOMLEFT", 0, -2)
+  menu:EnableMouse(true)
+  menu:Hide()
+  menu.rows = {}
+  for i = 1, LIST_MENU_ROWS do
+    local row = CreateFrame("Button", nil, menu)
+    row:SetSize(width - 12, 20)
+    row:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 20)
+    local hl = row:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.07)
+    row.sel = row:CreateTexture(nil, "BACKGROUND"); row.sel:SetAllPoints(); row.sel:SetColorTexture(1, 0.82, 0, 0.12)
+    row.sub = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.sub:SetPoint("RIGHT", -4, 0); row.sub:SetWidth(120)
+    row.name = W.Text(row, "GameFontHighlight"); row.name:SetPoint("LEFT", 4, 0); row.name:SetPoint("RIGHT", row.sub, "LEFT", -4, 0)
+    menu.rows[i] = row
+  end
+  local offset = 0
+  local more = W.Text(menu, "GameFontDisableSmall")
+  menu:EnableMouseWheel(true)
+  menu:SetScript("OnMouseWheel", function(self, delta)
+    offset = math.max(0, math.min(#ns.Lists() - LIST_MENU_ROWS, offset - delta * 3))
+    self:Refresh()
+  end)
+  local fromPlans = W.FlatButton(menu, "Save current plans as a list", 190, 20, "quiet")
+  local newList = W.FlatButton(menu, "+ New empty list", 120, 20, "quiet")
+  fromPlans:SetScript("OnClick", function() menu:Hide(); ns.SaveListFromPlans() end)
+  newList:SetScript("OnClick", function() menu:Hide(); ns.CreateList() end)
+  W.Tip(fromPlans, "Save current plans as a list", "A new list with every item you have planned, its planned amount as the target.")
+  function menu:Refresh()
+    local lists = ns.Lists()
+    local cur = ns.SelectedList()
+    local shown = math.min(#lists, LIST_MENU_ROWS)
+    offset = math.max(0, math.min(offset, #lists - LIST_MENU_ROWS))
+    for i, row in ipairs(self.rows) do
+      local l = lists[offset + i]
+      if l and i <= shown then
+        row.name:SetText(l.name)
+        row.sub:SetText(#l.items .. (#l.items == 1 and " item" or " items"))
+        row.sel:SetShown(cur and cur.id == l.id)
+        row:SetScript("OnClick", function() menu:Hide(); ns.SelectList(l.id) end)
+        row:Show()
+      else
+        row:Hide()
+      end
+    end
+    local y = -6 - shown * 20 - (shown > 0 and 6 or 0)
+    if #lists > LIST_MENU_ROWS then
+      more:SetText(("Lists %d-%d of %d · scroll for more"):format(offset + 1, offset + LIST_MENU_ROWS, #lists))
+      more:ClearAllPoints(); more:SetPoint("TOPLEFT", 10, y + 2)
+      more:Show()
+      y = y - 14
+    else
+      more:Hide()
+    end
+    fromPlans:ClearAllPoints(); fromPlans:SetPoint("TOPLEFT", 6, y)
+    newList:ClearAllPoints(); newList:SetPoint("LEFT", fromPlans, "RIGHT", 6, 0)
+    fromPlans:SetEnabled(#ns.Plans() > 0)
+    self:SetHeight(-y + 26)
+  end
+  sel:SetScript("OnClick", function()
+    if menu:IsShown() then menu:Hide() else menu:Refresh(); menu:Show() end
+  end)
+  page:HookScript("OnHide", function() menu:Hide() end)
+
+  -- what's counted
+  local counted = W.Text(page, "GameFontDisableSmall")
+  counted:SetPoint("TOPLEFT", 4, -30)
+  counted:SetWidth(width - 8)
+
+  -- columns, right to left: remove, to make, on AH, have, target
+  local COLS = { { "make", 54 }, { "ah", 44 }, { "have", 44 }, { "target", 50 } }
+  local function placeColumns(parent, cells, removeW)
+    local x = -removeW - 2
+    for _, c in ipairs(COLS) do
+      cells[c[1]]:SetPoint("RIGHT", parent, "RIGHT", x, 0)
+      cells[c[1]]:SetWidth(c[2] - 4)
+      x = x - c[2]
+    end
+    return x
+  end
+  local header = CreateFrame("Frame", nil, page)
+  header:SetSize(rowW, 16)
+  header:SetPoint("TOPLEFT", 0, -46)
+  local hcells = {}
+  for _, c in ipairs(COLS) do hcells[c[1]] = W.Text(header, "GameFontNormalSmall", "RIGHT") end
+  hcells.make:SetText("To make"); hcells.ah:SetText("On AH"); hcells.have:SetText("Have"); hcells.target:SetText("Target")
+  local hname = W.Text(header, "GameFontNormalSmall")
+  hname:SetPoint("LEFT", 4, 0)
+  hname:SetText("Item")
+  placeColumns(header, hcells, 18)
+
+  local function addCursorItem()
+    local kind, itemID = GetCursorInfo()
+    if kind ~= "item" or not itemID then return end
+    ClearCursor()
+    local l = ns.SelectedList() or ns.CreateList()
+    if not ns.AddToList(l.id, itemID) then ns.Print(ns.ItemName(itemID) .. " is already on the list.") end
+  end
+
+  local list
+  list = W.List(page, 20, 10, width, function(row)
+    row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(14, 14); row.icon:SetPoint("LEFT", 4, 0)
+    row.remove = CreateFrame("Button", nil, row, "UIPanelCloseButton")
+    row.remove:SetSize(18, 18); row.remove:SetPoint("RIGHT", 0, 0)
+    row.make = W.Text(row, nil, "RIGHT")
+    row.ah = W.Text(row, nil, "RIGHT")
+    row.have = W.Text(row, nil, "RIGHT")
+    row.target = W.EditBox(row, 40, true)
+    row.target:SetJustifyH("RIGHT")
+    row.target:SetHeight(18)
+    local left = placeColumns(row, row, 18)
+    row.name = W.Text(row)
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+    row.name:SetPoint("RIGHT", row, "RIGHT", left - 4, 0)
+    row:SetScript("OnLeave", GameTooltip_Hide)
+    row:SetScript("OnReceiveDrag", addCursorItem)
+    row:SetScript("OnMouseUp", function() if GetCursorInfo() == "item" then addCursorItem() end end)
+    local function applyTarget(self)
+      local l, item = ns.SelectedList(), row.item
+      local n = tonumber(self:GetText())
+      if l and item and n and n > 0 and n ~= item.target then ns.SetListTarget(l.id, item.itemID, n)
+      elseif item then self:SetText(item.target) end
+    end
+    row.target:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    row.target:SetScript("OnEditFocusLost", applyTarget)
+    row.target:SetScript("OnEscapePressed", function(self)
+      if row.item then self:SetText(row.item.target) end
+      self:ClearFocus()
+    end)
+  end, function(row, r)
+    row.item = r
+    row.icon:SetTexture(ns.ItemIcon(r.itemID))
+    row.name:SetText(ns.ItemName(r.itemID))
+    if not row.target:HasFocus() then row.target:SetText(r.target) end
+    local s = r.stock
+    row.have:SetText(s.have)
+    row.ah:SetText(s.ah > 0 and s.ah or "|cff6f6a60-|r")
+    local line = r.line
+    local make
+    if not line then
+      make = (r.short or 0) > 0 and "|cffff8040no recipe|r" or "|cff9d968astocked|r"
+    elseif line.short <= 0 then make = "|cff9d968astocked|r"
+    elseif line.add <= 0 then make = "|cff88bbffplanned|r"
+    else make = "|cffffd100" .. line.short .. "|r" end
+    row.make:SetText(make)
+    row.remove:SetScript("OnClick", function()
+      local l = ns.SelectedList()
+      if l then ns.SetListTarget(l.id, r.itemID, 0) end
+    end)
+    row:SetScript("OnEnter", function(self)
+      local lines = { { "Target", r.target } }
+      if s.bags > 0 then lines[#lines + 1] = { "Bags", s.bags } end
+      if s.bank > 0 then lines[#lines + 1] = { "Bank", s.bank } end
+      if s.mail > 0 then lines[#lines + 1] = { "Mail", s.mail } end
+      for _, a in ipairs(s.altBy) do lines[#lines + 1] = { ns.CharName(a.owner), a.n } end
+      for _, a in ipairs(s.ahBy) do lines[#lines + 1] = { "On AH (" .. ns.CharName(a.owner) .. ")", a.n } end
+      if line and line.short > 0 then
+        local made = line.crafts * r.unit
+        local more = ""
+        if r.expected > r.unit then
+          more = (" (~%d with Master Chef)"):format(math.floor(line.crafts * r.expected + 0.5))
+        end
+        lines[#lines + 1] = ("Short %d: %d craft%s, making %d%s."):format(line.short, line.crafts,
+          line.crafts == 1 and "" or "s", made, more)
+        if line.planned > 0 then
+          lines[#lines + 1] = ("Your plan already has %d craft%s left."):format(line.planned, line.planned == 1 and "" or "s")
+        end
+      elseif not line and (r.short or 0) > 0 then
+        lines[#lines + 1] = "None of your characters knows a recipe for it, so Restock skips it."
+      end
+      W.ItemTooltip(self, r.itemID, lines)
+    end)
+  end)
+  list:SetPoint("TOPLEFT", 0, -64)
+  list:EnableMouse(true)
+  list:SetScript("OnReceiveDrag", addCursorItem)
+  list:SetScript("OnMouseUp", function() if GetCursorInfo() == "item" then addCursorItem() end end)
+
+  -- adding: drop an item, or type its ID or paste a link
+  local dropHint = W.Text(page, "GameFontDisableSmall")
+  dropHint:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 4, -6)
+  dropHint:SetText("Drag an item onto the list, or add it by ID:")
+  local addBox = W.EditBox(page, 70)
+  addBox:SetPoint("LEFT", dropHint, "RIGHT", 8, 0)
+  addBox:SetScript("OnEnterPressed", function(self)
+    local text = self:GetText() or ""
+    local id = tonumber(text:match("item:(%d+)") or text:match("^%s*(%d+)%s*$"))
+    if not id and C_Item and C_Item.GetItemInfo and text ~= "" then
+      local link = select(2, C_Item.GetItemInfo(text))
+      id = link and tonumber(link:match("item:(%d+)"))
+    end
+    if id then
+      local l = ns.SelectedList() or ns.CreateList()
+      ns.AddToList(l.id, id)
+      self:SetText("")
+    else
+      ns.Print("type an item ID, or a name of an item you've seen this session.")
+    end
+    self:ClearFocus()
+  end)
+  W.Tip(addBox, "Add an item", "An item ID, or the name of an item you've seen this session. Enter adds it.")
+
+  -- actions
+  local full = W.FlatButton(page, "Plan full amounts", 124, 24, "quiet")
+  full:SetPoint("BOTTOMLEFT", 0, 0)
+  local restock = W.FlatButton(page, "Restock", 92, 24, "quiet")
+  restock:SetPoint("BOTTOMRIGHT", 0, 0)
+  local summary = W.Text(page, "GameFontHighlightSmall", "CENTER")
+  summary:SetPoint("LEFT", full, "RIGHT", 6, 0)
+  summary:SetPoint("RIGHT", restock, "LEFT", -6, 0)
+  full:SetScript("OnClick", function() local l = ns.SelectedList(); if l then ns.PlanList(l.id, true) end end)
+  restock:SetScript("OnClick", function() local l = ns.SelectedList(); if l then ns.PlanList(l.id, false) end end)
+  W.Tip(full, "Plan full amounts", "Plan every item at its target, in whole crafts, whatever you have. "
+    .. "A plan you already have for an item is raised to cover it, never lowered.")
+  W.Tip(restock, "Restock", "Plan what's short of each target: target minus bags, bank, mail, alts and your auctions, "
+    .. "in whole crafts. Cooking counts on your Master Chef extras. A plan you already have is raised to cover it, never lowered.")
+
+  function page:Refresh()
+    local l = ns.SelectedList()
+    local rows = ns.ListRows(l)
+    local short, stocked, planned = 0, 0, 0
+    for _, r in ipairs(rows) do
+      if r.line and r.line.short > 0 and r.line.add > 0 then short = short + 1
+      elseif r.line and r.line.short > 0 then planned = planned + 1
+      elseif (r.line and r.line.short <= 0) or (not r.line and (r.short or 0) <= 0) then stocked = stocked + 1 end
+    end
+    if l then
+      sel.name:SetText(l.name)
+      sel.sub:SetText(#l.items .. (#l.items == 1 and " item" or " items"))
+    else
+      sel.name:SetText("|cff9d968aNo lists yet|r")
+      sel.sub:SetText("")
+    end
+    rename:SetEnabled(l ~= nil)
+    delete:SetEnabled(l ~= nil)
+    if armed ~= (l and l.id) then armed = nil; delete:SetText("Delete") end
+
+    local where = { "bags", "bank", "mail" }
+    if ns.AltSourceName() then where[#where + 1] = "alts" end
+    local _, oldest = ns.AuctionCounts({})
+    where[#where + 1] = oldest and ("your auctions (seen " .. ns.Ago(time() - oldest) .. ")")
+      or "your auctions (open the AH to read them)"
+    counted:SetText("Counted: " .. table.concat(where, ", "))
+
+    list:SetData(rows)
+    local parts = {}
+    if short > 0 then parts[#parts + 1] = short .. " short" end
+    if planned > 0 then parts[#parts + 1] = planned .. " planned" end
+    if stocked > 0 then parts[#parts + 1] = stocked .. " stocked" end
+    summary:SetText(l and (#rows == 0 and "|cff9d968aEmpty list|r" or table.concat(parts, ", ")) or "")
+    full:SetEnabled(l ~= nil and #rows > 0)
+    restock:SetEnabled(short > 0)
+    if menu:IsShown() then menu:Refresh() end
+  end
+end

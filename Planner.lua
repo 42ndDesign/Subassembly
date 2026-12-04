@@ -541,4 +541,31 @@ function Planner.Opportunities(ctx, recipes)
   return rows
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- Lists: target stock
+-- ---------------------------------------------------------------------------------------------
+-- Whole crafts that cover `short` items when one craft makes `unit` items (the plan's step) and
+-- `expected` on average (Master Chef extras included). Restock plans on the forecast, so a
+-- cooking list may come out a little under or over: that's accepted.
+function Planner.CraftsToCover(short, unit, expected)
+  unit = (unit and unit > 0) and unit or 1
+  expected = (expected and expected >= unit) and expected or unit
+  if not short or short <= 0 then return 0 end
+  return ceil(short / expected - 1e-9)
+end
+
+-- What a list item asks of its plan. target: the list's number; have: stock counted (0 for
+-- "Plan full amounts"); plan: the existing plan for the item or nil. Returns
+-- { short=, crafts=, add= } where add is how many items to raise the plan's qty by (0 when the
+-- plan's remaining crafts already cover it; plans are raised, never lowered).
+function Planner.RestockLine(target, have, unit, expected, plan)
+  unit = (unit and unit > 0) and unit or 1
+  local short = math.max(0, (target or 0) - (have or 0))
+  local crafts = Planner.CraftsToCover(short, unit, expected)
+  local planned = 0
+  if plan then planned = ceil(math.max(0, plan.qty - (plan.made or 0)) / unit - 1e-9) end
+  local more = math.max(0, crafts - planned)
+  return { short = short, crafts = crafts, planned = planned, add = more * unit }
+end
+
 return Planner

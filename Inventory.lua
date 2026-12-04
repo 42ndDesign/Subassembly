@@ -193,11 +193,13 @@ function ns.CharKeyByName(name)
   end
 end
 
-function ns.BuildPool(wanted)
+-- withAlts: count other characters' items (default: the useAltInventory setting).
+function ns.BuildPool(wanted, withAlts)
+  if withAlts == nil then withAlts = ns.settings.useAltInventory end
   local bags, bank = ns.BagCounts(), ns.BankCounts()
   local mail = ns.MailCounts and ns.MailCounts(true) or {}
   local incoming = ns.IncomingCounts and ns.IncomingCounts() or {}
-  local alts = ns.settings.useAltInventory and ns.AltCounts(wanted) or {}
+  local alts = withAlts and ns.AltCounts(wanted) or {}
   -- mail you've sent your other characters, not yet seen by them
   local sent = ns.AltIncomingCounts and ns.AltIncomingCounts() or {}
   local pool = {}

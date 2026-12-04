@@ -33,6 +33,8 @@ local DEFAULTS = {
   window = {},       -- position
   minimap = { minimapPos = 225 }, -- LibDBIcon's record: { minimapPos (degrees), hide }
   shared = { plans = {}, nextPlanID = 1 }, -- the account's plans while alts may craft (useAltRecipes)
+  lists = {},        -- { { id, name, items = { { itemID, target } } } }: target stock (Lists.lua)
+  nextListID = 1,
 }
 
 -- Per character: plans (unless they're shared, see ns.PlanBook) and craft bookkeeping.
@@ -181,6 +183,11 @@ function ns.SetOverride(planID, itemID, choice)
   for _, p in ipairs(ns.Plans()) do
     if p.id == planID then p.overrides[itemID] = choice end
   end
+  ns.Fire("SUB_PLAN_CHANGED")
+end
+
+function ns.ClearAllPlans()
+  wipe(ns.Plans())
   ns.Fire("SUB_PLAN_CHANGED")
 end
 
