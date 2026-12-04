@@ -25,6 +25,7 @@ local DEFAULTS = {
     quoteMaxAge = 600,       -- seconds a live quote is trusted
     minimapButton = true,    -- show the minimap button (LibDBIcon)
     autoClearFinished = false, -- remove a plan as soon as its last item is made
+    opportunitySort = "margin", -- Opportunities order: "margin" or "profit" (per craft)
   },
   recipes = {},      -- [recipeID] = { name, output, yield, reagents={{id,qty}}, prof, profName, icon, src, seen }
   professions = {},  -- [profKey] = { name, skillLineID, spell }

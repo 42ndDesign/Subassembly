@@ -774,6 +774,54 @@ check("Clear all asks first", L("#NS.Plans()") == 20)
 L("function() CLEARALL:Click(); FlushTimers() end")()
 check("second click clears every plan", L("#NS.Plans()") == 0)
 
+print("Opportunities sort")
+L("""function()
+  NS.ShowWindow(); NS.SelectTab('Opportunities')
+  local holder
+  NS.settings.opportunitySort = "margin"; NS.RefreshWindow()
+end""")()
+rows = L("NS.Planner.Opportunities(NS.PlannerContext(), NS.KnownRecipes())")
+check("opportunities ranked (profit order from the planner)", rows is not None)
+check("margin is the default sort", L("NS.settings.opportunitySort") == "margin")
+L("""function()
+  OPPLIST = nil
+  for _, f in ipairs(ALLFRAMES()) do
+    if type(f.data) == "table" and f.data[1] and f.data[1].recipeID and f.data[1].margin ~= nil then OPPLIST = f end
+  end
+end""")()
+def ordered(key):
+    return L(f"""(function() local d = OPPLIST.data
+      for i = 2, #d do if (d[i].{key} or -1e18) > (d[i-1].{key} or -1e18) then return false end end
+      return #d > 1 end)()""")
+check("listed by margin, highest first", ordered("margin"))
+L("function() NS.settings.opportunitySort = 'profit'; NS.RefreshWindow() end")()
+check("Profit sorts by profit per craft", ordered("profit"))
+L("function() NS.settings.opportunitySort = 'margin' end")()
+
+print("Adding to a list by search")
+L("""function()
+  SLIST = NS.CreateList("Search")
+  HITS = NS.SearchCraftable("bron", 8, SLIST)
+  NONE = NS.SearchCraftable("zzz", 8, SLIST)
+  NS.ShowWindow(); NS.SelectTab('Lists'); NS.RefreshWindow()
+end""")()
+names = [h.name for h in L("HITS").values()]
+check("'bron' finds the bronze bar and the gizmo, starts-with first", names[:1] == ["Bronze Bar"] and "Whirring Bronze Gizmo" in names, names)
+check("no match: empty", L("#NONE") == 0)
+L("""function()
+  for _, f in ipairs(ALLFRAMES()) do
+    if f._kind == "EditBox" and f._scripts.OnArrowPressed then SEARCH = f end
+  end
+  SEARCH:SetText("whirr"); SEARCH._scripts.OnTextChanged(SEARCH, true)
+  SEARCH._scripts.OnEnterPressed(SEARCH)
+end""")()
+check("Enter adds the top suggestion", L("#SLIST.items") == 1 and L("SLIST.items[1].itemID") == 4375, L("#SLIST.items"))
+check("an item on the list is marked", L("NS.SearchCraftable('whirr', 8, SLIST)[1].onList") == True)
+L("function() NS.char.plans = {}; NS.AddPlan(7506, 3); NS.AddPlan(4375, 2); N = NS.AddPlansToList(SLIST.id) end")()
+check("current plans: only the new item is added, at its planned amount",
+      L("N") == 1 and L("#SLIST.items") == 2 and L("SLIST.items[2].target") == 3, (L("N"), L("#SLIST.items")))
+L("function() NS.DeleteList(SLIST.id); NS.char.plans = {}; FlushTimers() end")()
+
 print("Leaked globals")
 allowed = {"MerchantFrame", "SubassemblyDB", "SubassemblyCharDB", "SubassemblyFrame", "SubassemblyCraftButton",
            "SubassemblyWindowCraftButton", "LibDBIcon10_Subassembly", "SubassemblyProfessionsButton", "SubassemblyAddRecipeButton", "SLASH_SUBASSEMBLY1", "SLASH_SUBASSEMBLY2",

@@ -210,6 +210,16 @@ function ns.BuildOpportunitiesPage(page, width)
   fl:SetText("filter by name or profession")
   local showAll = W.Check(page, "Unpriced", "Also list recipes with an unpriced part.")
   showAll:SetPoint("LEFT", filter, "RIGHT", 10, 0)
+  -- sort: margin (profit over cost) or profit per craft
+  local sortProfit = W.FlatButton(page, "Profit", 50, 18, "chipOff")
+  sortProfit:SetPoint("TOPRIGHT", 0, -3)
+  local sortMargin = W.FlatButton(page, "Margin", 50, 18, "chipOff")
+  sortMargin:SetPoint("RIGHT", sortProfit, "LEFT", -4, 0)
+  local sortLabel = W.Text(page, "GameFontDisableSmall", "RIGHT")
+  sortLabel:SetPoint("RIGHT", sortMargin, "LEFT", -6, 0)
+  sortLabel:SetText("Sort")
+  W.Tip(sortMargin, "Sort by margin", "Highest profit relative to the parts' cost first.")
+  W.Tip(sortProfit, "Sort by profit", "Highest profit per craft first.")
   local info = W.Text(page, "GameFontDisableSmall")
   info:SetPoint("TOPLEFT", 4, -28)
   info:SetWidth(width - 8)
@@ -258,6 +268,14 @@ function ns.BuildOpportunitiesPage(page, width)
   end)
   list:SetPoint("TOPLEFT", 0, -44)
 
+  local function byMargin(a, b)
+    local ma, mb = a.margin or -math.huge, b.margin or -math.huge
+    if ma ~= mb then return ma > mb end
+    local pa, pb = a.profit or -math.huge, b.profit or -math.huge
+    if pa ~= pb then return pa > pb end
+    return (a.recipe.name or "") < (b.recipe.name or "")
+  end
+
   local function apply()
     local text = (filter:GetText() or ""):lower()
     local data = {}
@@ -269,6 +287,10 @@ function ns.BuildOpportunitiesPage(page, width)
         end
       end
     end
+    local sortBy = ns.settings.opportunitySort == "profit" and "profit" or "margin"
+    if sortBy == "margin" then table.sort(data, byMargin) end -- the planner ranks by profit
+    W.StyleButton(sortMargin, sortBy == "margin" and "chipOn" or "chipOff")
+    W.StyleButton(sortProfit, sortBy == "profit" and "chipOn" or "chipOff")
     list:SetData(data)
     local n = 0
     for _, r in ipairs(data) do if r.profit and r.profit > 0 then n = n + 1 end end
@@ -285,6 +307,8 @@ function ns.BuildOpportunitiesPage(page, width)
   end
   filter:SetScript("OnTextChanged", function(self) fl:SetShown(self:GetText() == ""); apply() end)
   showAll:SetScript("OnClick", apply)
+  sortMargin:SetScript("OnClick", function() ns.settings.opportunitySort = "margin"; apply() end)
+  sortProfit:SetScript("OnClick", function() ns.settings.opportunitySort = "profit"; apply() end)
 
   function page:Refresh()
     rows = ns.Planner.Opportunities(ns.PlannerContext(), ns.KnownRecipes())
@@ -537,29 +561,125 @@ function ns.BuildListsPage(page, width)
   list:SetScript("OnReceiveDrag", addCursorItem)
   list:SetScript("OnMouseUp", function() if GetCursorInfo() == "item" then addCursorItem() end end)
 
-  -- adding: drop an item, or type its ID or paste a link
-  local dropHint = W.Text(page, "GameFontDisableSmall")
-  dropHint:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 4, -6)
-  dropHint:SetText("Drag an item onto the list, or add it by ID:")
-  local addBox = W.EditBox(page, 70)
-  addBox:SetPoint("LEFT", dropHint, "RIGHT", 8, 0)
-  addBox:SetScript("OnEnterPressed", function(self)
-    local text = self:GetText() or ""
-    local id = tonumber(text:match("item:(%d+)") or text:match("^%s*(%d+)%s*$"))
-    if not id and C_Item and C_Item.GetItemInfo and text ~= "" then
-      local link = select(2, C_Item.GetItemInfo(text))
-      id = link and tonumber(link:match("item:(%d+)"))
-    end
-    if id then
-      local l = ns.SelectedList() or ns.CreateList()
-      ns.AddToList(l.id, id)
-      self:SetText("")
-    else
-      ns.Print("type an item ID, or a name of an item you've seen this session.")
-    end
-    self:ClearFocus()
+  -- adding: search your craftable items by name, add your plans, or drop an item on the list
+  local SEARCH_ROWS = 8
+  local search = W.EditBox(page, width - 150)
+  search:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 6, -4)
+  local placeholder = W.Text(search, "GameFontDisableSmall")
+  placeholder:SetPoint("LEFT", 2, 0)
+  placeholder:SetText("Add an item you craft: type part of its name")
+  local addPlans = W.FlatButton(page, "+ Current plans", 128, 20, "quiet")
+  addPlans:SetPoint("LEFT", search, "RIGHT", 8, 0)
+  W.Tip(addPlans, "Add current plans", "Adds every item you have planned that isn't on this list yet, "
+    .. "its planned amount as the target.")
+  addPlans:SetScript("OnClick", function()
+    local l = ns.SelectedList() or ns.CreateList()
+    local n = ns.AddPlansToList(l.id)
+    ns.Print(n > 0 and ("added %d planned item%s to \"%s\"."):format(n, n == 1 and "" or "s", l.name)
+      or "every planned item is already on the list.")
   end)
-  W.Tip(addBox, "Add an item", "An item ID, or the name of an item you've seen this session. Enter adds it.")
+
+  -- the suggestions open upward, over the list
+  local drop = W.Panel(page, { 0.05, 0.045, 0.035, 0.98 }, W.COLOR.trim)
+  drop:SetFrameStrata("DIALOG")
+  drop:SetWidth(width - 20)
+  drop:SetPoint("BOTTOMLEFT", search, "TOPLEFT", -6, 2)
+  drop:Hide()
+  drop.rows = {}
+  local results, picked = {}, 1
+  local function addResult(r)
+    if not r then return end
+    local l = ns.SelectedList() or ns.CreateList()
+    if not ns.AddToList(l.id, r.itemID) then ns.Print(r.name .. " is already on the list.") end
+    search:SetText("")
+    drop:Hide()
+  end
+  for i = 1, SEARCH_ROWS do
+    local row = CreateFrame("Button", nil, drop)
+    row:SetSize(width - 32, 20)
+    row:SetPoint("TOPLEFT", 6, -6 - (i - 1) * 20)
+    local hl = row:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.07)
+    row.sel = row:CreateTexture(nil, "BACKGROUND"); row.sel:SetAllPoints(); row.sel:SetColorTexture(1, 0.82, 0, 0.12)
+    row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(16, 16); row.icon:SetPoint("LEFT", 2, 0)
+    row.prof = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.prof:SetPoint("RIGHT", -4, 0); row.prof:SetWidth(110)
+    row.name = W.Text(row, "GameFontHighlight")
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0); row.name:SetPoint("RIGHT", row.prof, "LEFT", -4, 0)
+    row:SetScript("OnClick", function(self) addResult(self.result) end)
+    row:SetScript("OnEnter", function(self) if self.result then W.ItemTooltip(self, self.result.itemID) end end)
+    row:SetScript("OnLeave", GameTooltip_Hide)
+    drop.rows[i] = row
+  end
+  drop.more = W.Text(drop, "GameFontDisableSmall")
+  local function showResults()
+    local total
+    results, total = ns.SearchCraftable(search:GetText(), SEARCH_ROWS, ns.SelectedList())
+    picked = math.max(1, math.min(picked, #results))
+    local text = strtrim(search:GetText() or "")
+    if text == "" then drop:Hide() return end
+    local n = math.max(1, #results)
+    for i, row in ipairs(drop.rows) do
+      local r = results[i]
+      row.result = r
+      if r then
+        row.icon:SetTexture(ns.ItemIcon(r.itemID))
+        row.name:SetText(r.onList and ("|cff9d968a" .. r.name .. "|r") or r.name)
+        row.prof:SetText(r.onList and "on the list" or (r.prof or ""))
+        row.sel:SetShown(i == picked)
+        row:Show()
+      elseif i == 1 then
+        row.icon:SetTexture(nil)
+        row.name:SetText("|cff9d968aNothing you can craft matches.|r")
+        row.prof:SetText("")
+        row.sel:Hide()
+        row:Show()
+      else
+        row:Hide()
+      end
+    end
+    local h = 12 + n * 20
+    if (total or 0) > #results then
+      drop.more:SetText(("%d more: keep typing to narrow it down"):format(total - #results))
+      drop.more:ClearAllPoints(); drop.more:SetPoint("TOPLEFT", 10, -6 - n * 20 - 2)
+      drop.more:Show()
+      h = h + 14
+    else
+      drop.more:Hide()
+    end
+    drop:SetHeight(h)
+    drop:Show()
+  end
+  search:SetScript("OnTextChanged", function(self)
+    placeholder:SetShown(self:GetText() == "")
+    picked = 1
+    showResults()
+  end)
+  search:SetScript("OnEnterPressed", function(self)
+    if #results > 0 then addResult(results[picked]) else self:ClearFocus() end
+  end)
+  search:SetScript("OnEscapePressed", function(self) self:SetText(""); drop:Hide(); self:ClearFocus() end)
+  -- Up / Down pick a suggestion, Tab moves down
+  search:SetScript("OnArrowPressed", function(_, key)
+    if key == "UP" then picked = math.max(1, picked - 1) elseif key == "DOWN" then picked = math.min(#results, picked + 1) end
+    if drop:IsShown() then showResults() end
+  end)
+  search:SetScript("OnTabPressed", function()
+    picked = picked >= #results and 1 or picked + 1
+    if drop:IsShown() then showResults() end
+  end)
+  search:SetScript("OnEditFocusLost", function()
+    -- a click on a suggestion lands before the box loses focus; hide afterwards
+    C_Timer.After(0.2, function() if not search:HasFocus() then drop:Hide() end end)
+  end)
+  page:HookScript("OnHide", function() drop:Hide() end)
+  W.Tip(search, "Add an item", "Type part of the name of anything your characters can craft and pick it "
+    .. "(Up/Down and Enter work too). You can also drag an item from your bags onto the list.")
+
+  local empty = W.Text(page, "GameFontDisable", "CENTER")
+  empty:SetPoint("TOP", list, "TOP", -12, -50)
+  empty:SetWidth(width - 60)
+  empty:SetWordWrap(true)
+  empty:SetText("Nothing on this list yet.\n\nType below to find something you craft, add your current plans, "
+    .. "or drag an item from your bags onto the list.")
 
   -- actions
   local full = W.FlatButton(page, "Plan full amounts", 124, 24, "quiet")
@@ -604,6 +724,8 @@ function ns.BuildListsPage(page, width)
     counted:SetText("Counted: " .. table.concat(where, ", "))
 
     list:SetData(rows)
+    empty:SetShown(#rows == 0)
+    addPlans:SetEnabled(#ns.Plans() > 0)
     local parts = {}
     if short > 0 then parts[#parts + 1] = short .. " short" end
     if planned > 0 then parts[#parts + 1] = planned .. " planned" end

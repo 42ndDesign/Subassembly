@@ -56,7 +56,8 @@ you what to buy, fetch from the bank or mailbox, send to an alt and craft, one s
   extra only counts toward a later step once it's in your bags.
 - **Lists.** Save the things you sell as a list, each with a target stock. Restock plans only
   what's short, counting your bags, bank, mail, alts and what you have on the Auction House;
-  Plan full amounts plans the whole list. Both work in whole crafts and raise the plans you
+  Plan full amounts plans the whole list. Add items by typing part of their name, from your
+  current plans, or by dragging them onto the list. Both work in whole crafts and raise the plans you
   already have instead of adding duplicates.
 - **Opportunities.** Every recipe you know, ranked by what the final craft earns with its parts
   at market price. A recipe whose last step loses money doesn't rank well just because its parts

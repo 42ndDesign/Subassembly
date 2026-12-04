@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.0
+
+- **Adding to a list by name.** Start typing in the Lists tab's search box and it suggests the items your characters can craft that match (names that start with what you typed come first). Click one, or use Up/Down and Enter. Items already on the list are greyed out. Adding by item ID is gone.
+- **+ Current plans** adds every planned item that isn't on the list yet, with its planned amount as the target. Dragging an item from your bags onto the list still works, and an empty list says how to add things.
+- Opportunities sorts by **margin** (profit relative to the parts' cost), highest first. **Sort: Margin | Profit** at the top right switches back to profit per craft, and it remembers your choice.
+
 ## v0.6.0
 
 - **Lists: target stock.** A list is a saved set of end products, each with how many you want in stock. The new Lists tab shows each item's target, what you have (bags, bank, mail and what's on its way, plus your alts through BagBrother/Bagnon or Syndicator), what's on the Auction House and how many to make. **Plan full amounts** plans every item at its target; **Restock** plans only what's short. Both work in whole crafts, count cooking at your Master Chef expected yield, and raise a plan you already have rather than add a second one, never lowering it. Add items by dragging them onto the list or by item ID, or save your current plans as a list.

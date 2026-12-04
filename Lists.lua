@@ -238,6 +238,58 @@ function ns.AddToList(listID, itemID)
   return true
 end
 
+-- Items your characters can craft whose name contains `text` (case ignored), names that start
+-- with it first: { { itemID=, name=, prof=, onList= }, ... }, at most `limit`. Lists are for
+-- things you make, so only craftable items are offered; an item whose name the client hasn't
+-- loaded yet is found by its recipe's name.
+function ns.SearchCraftable(text, limit, list)
+  text = strtrim(text or ""):lower()
+  if text == "" then return {} end
+  local onList = {}
+  for _, it in ipairs(list and list.items or {}) do onList[it.itemID] = true end
+  local seen, hits = {}, {}
+  for _, r in pairs(ns.KnownRecipes()) do
+    local id = r.output
+    if id and not seen[id] then
+      local name = ns.ItemName(id)
+      if name:find("^item:") then name = r.name or name end
+      local lower = name:lower()
+      local at = lower:find(text, 1, true)
+      if not at and r.name then at = r.name:lower():find(text, 1, true) and 1000 end
+      if at then
+        seen[id] = true
+        hits[#hits + 1] = { itemID = id, name = name, prof = r.profName or r.prof, at = at, onList = onList[id] }
+      end
+    end
+  end
+  table.sort(hits, function(a, b)
+    if (a.at == 1) ~= (b.at == 1) then return a.at == 1 end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.itemID < b.itemID
+  end)
+  local out = {}
+  for i = 1, math.min(#hits, limit or 8) do out[i] = hits[i] end
+  return out, #hits
+end
+
+-- Adds every planned item that isn't on the list yet, its planned amount as the target.
+-- Returns how many were added.
+function ns.AddPlansToList(listID)
+  local l = ns.GetList(listID)
+  if not l then return 0 end
+  local have, n = {}, 0
+  for _, it in ipairs(l.items) do have[it.itemID] = true end
+  for _, p in ipairs(ns.Plans()) do
+    if not have[p.itemID] then
+      have[p.itemID] = true
+      table.insert(l.items, { itemID = p.itemID, target = p.qty })
+      n = n + 1
+    end
+  end
+  if n > 0 then ns.Fire("SUB_LISTS_CHANGED") end
+  return n
+end
+
 -- A new list from the current plans: each planned item with its planned amount as the target.
 function ns.SaveListFromPlans(name)
   local items, seen = {}, {}
