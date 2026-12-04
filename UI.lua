@@ -731,9 +731,20 @@ local function build()
   opts:SetScript("OnClick", function() ns.OpenOptions() end)
   W.Tip(opts, "Options", "Subassembly settings (also /sub options).")
   frame.opts = opts
+  local log = W.FlatButton(frame, "", 26, 22, "quiet")
+  log:SetPoint("BOTTOMRIGHT", -PAD, 8)
+  log.icon = log:CreateTexture(nil, "ARTWORK")
+  log.icon:SetSize(16, 16)
+  log.icon:SetPoint("CENTER")
+  log.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+  log.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  log:SetScript("OnClick", function() ns.ToggleCraftLog() end)
+  W.Tip(log, "Craft log", "What you've crafted: cost each over time against the AH, and every batch "
+    .. "with its reagents priced when you made it (also /sub crafts).")
+  frame.logButton = log
   frame.hint = W.Text(frame, "GameFontDisableSmall")
   frame.hint:SetPoint("LEFT", opts, "RIGHT", 8, 0)
-  frame.hint:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -PAD, 19)
+  frame.hint:SetPoint("RIGHT", log, "LEFT", -8, 0)
 
   buildMenu()
 

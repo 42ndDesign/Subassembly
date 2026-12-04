@@ -141,7 +141,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------
 -- Stock: { [itemID] = { bags=, bank=, mail=, alts=n, altBy={ {owner,n} }, ah=n, ahBy=,
--- have=(all but the AH), total= } }
+-- have=(all but the AH), total=, bound=(soulbound on this character, not counted) } }
 -- ---------------------------------------------------------------------------------------------
 function ns.Stock(wanted)
   local pool = ns.BuildPool(wanted, true)
@@ -149,7 +149,12 @@ function ns.Stock(wanted)
   local out = {}
   for id in pairs(wanted) do
     local p = pool[id] or { alts = {} }
-    local s = { bags = p.bags or 0, bank = p.bank or 0, mail = (p.mail or 0) + (p.incoming or 0), alts = 0, altBy = {} }
+    -- a soulbound copy is yours to use, not stock to sell: leave it out (bags first, then bank)
+    local bound = p.bound or 0
+    local bagsBound = math.min(bound, p.bags or 0)
+    local bankBound = math.min(bound - bagsBound, p.bank or 0)
+    local s = { bags = (p.bags or 0) - bagsBound, bank = (p.bank or 0) - bankBound, bound = bagsBound + bankBound,
+      mail = (p.mail or 0) + (p.incoming or 0), alts = 0, altBy = {} }
     for _, a in ipairs(p.alts or {}) do
       if (a.n or 0) > 0 then s.alts = s.alts + a.n; s.altBy[#s.altBy + 1] = a end
     end

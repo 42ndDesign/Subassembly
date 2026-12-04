@@ -46,3 +46,14 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] Enter combat with the window open: it hides, and comes back after combat. No errors.
 
 Report back which of the bold questions failed.
+
+## Craft log
+- [ ] Craft 3 of something (a batch), `/reload`, then check `SubassemblyDB.craftLog` in `WTF/Account/<account>/SavedVariables/Subassembly.lua`: 3 entries, right recipe (`r`), output (`o`), character (`c`) and reagents (`g`).
+- [ ] Their `y` says `"result"` (the client's crafted-result event arrived after the cast). If it says `"yield"`, the event doesn't fire or comes before the cast on this client: counts fall back to the recipe's yield.
+- [ ] Cook something with Master Chef ranks until an extra result procs: that entry's `n` is higher than the recipe's yield.
+- [ ] `/sub status` shows the craft count.
+- [ ] `/sub crafts` (and the book button at the bottom right of the main window) opens the Craft Log. Your crafted items are listed, newest first; typing in "Find an item" filters them.
+- [ ] Pick an item: the tiles, the bar chart (one bar per day) and the batch table fill in. Hover a batch for its reagents and prices; hover a bar for that day.
+- [ ] Craft something with the Craft Log open: it shows up within a second, priced (no ~).
+- [ ] Crafts from before this version are priced too: their batch tooltip says the prices come from Auctionator's history for that day. Only reagents Auctionator never scanned near that day show ~.
+- [ ] Esc closes it; it remembers where you dragged it.

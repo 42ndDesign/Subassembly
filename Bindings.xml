@@ -3,4 +3,7 @@
   <Binding name="SUBASSEMBLY_TOGGLE" category="ADDONS">
     Subassembly_Toggle()
   </Binding>
+  <Binding name="SUBASSEMBLY_CRAFTLOG" category="ADDONS">
+    Subassembly_ToggleCraftLog()
+  </Binding>
 </Bindings>

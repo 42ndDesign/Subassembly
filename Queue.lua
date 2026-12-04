@@ -299,6 +299,7 @@ function ns.StatusLines()
   for k in pairs(me and me.profs or {}) do profs[#profs + 1] = k end
   lines[#lines + 1] = "professions seen: " .. (#profs > 0 and table.concat(profs, ", ") or "none - open each profession window once")
   lines[#lines + 1] = "SkillUpForever: " .. (ns.SkillUpAPI() and "found" or "not installed")
+  lines[#lines + 1] = ("craft log: %d crafts recorded"):format(ns.CraftLogCount())
   lines[#lines + 1] = "alt inventory: " .. (ns.AltSourceName() or "none (BagBrother/Bagnon or Syndicator)")
   if ns.lastScan then
     lines[#lines + 1] = ("last scan: %s, %d recipes%s"):format(ns.lastScan.prof, ns.lastScan.count,

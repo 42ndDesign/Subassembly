@@ -21,6 +21,7 @@ Core.lua
 Util.lua
 Planner.lua
 Recipes.lua
+CraftLog.lua
 Prices.lua
 Inventory.lua
 Mail.lua
@@ -31,5 +32,6 @@ Lists.lua
 UIWidgets.lua
 UI.lua
 UITabs.lua
+CraftLogUI.lua
 Options.lua
 Minimap.lua

@@ -1,0 +1,247 @@
+-- Craft log: every craft any of your characters makes, with when, what and the reagents it used,
+-- so tools outside the game (craft-ledger) can tie each sale back to the craft and its cost.
+-- Only recipes in the recipe cache are logged (opening a profession window caches its recipes).
+-- No frames here.
+--
+-- SubassemblyDB.craftLog = { { t = unix time, c = charKey, r = recipeID, o = output itemID,
+--                              n = units made, y = "result" | "yield",
+--                              g = { {itemID, qty, unit price then}, ... } } }
+-- y says where n came from: the client's crafted-result event, or the recipe's yield when that
+-- event didn't arrive. The price is what one unit of the reagent cost to buy at that moment
+-- (live quote, last scan or vendor, as the planner prices it); missing when nothing priced it,
+-- and in entries logged before prices were recorded. p = "history": those were filled in later
+-- from Auctionator's price history for the craft's day (see Backfill below).
+--
+-- Also the queries behind the Craft Log window (CraftLogUI.lua).
+local _, ns = ...
+
+local MAX_ENTRIES = 20000 -- oldest entries drop off past this (about 2 MB of saved variables)
+local MATCH_WINDOW = 2    -- seconds between a cast and its result event (results follow casts)
+
+local function log()
+  ns.db.craftLog = ns.db.craftLog or {}
+  return ns.db.craftLog
+end
+
+-- The newest cast of each output, for its result event(s): [itemID] = { entry, at }
+local open = {}
+
+local function append(entry)
+  local l = log()
+  l[#l + 1] = entry
+  if #l > MAX_ENTRIES then table.remove(l, 1) end
+end
+
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
+  if unit ~= "player" or not ns.db then return end
+  spellID = ns.plain(spellID)
+  local r = spellID and ns.db.recipes[spellID]
+  if not r or not r.output then return end -- not a craft (or an enchant with no item)
+  local reagents = {}
+  for i, g in ipairs(r.reagents or {}) do
+    local unit = ns.BuyUnit and ns.BuyUnit(g[1], g[2])
+    reagents[i] = { g[1], g[2], unit and math.floor(unit + 0.5) or nil }
+  end
+  local entry = { t = time(), c = ns.CharKey(), r = spellID, o = r.output,
+                  n = math.max(1, math.floor(r.yield or 1)), y = "yield", g = reagents }
+  open[r.output] = { entry = entry, at = GetTime() }
+  append(entry)
+  ns.Fire("SUB_CRAFT_LOGGED", entry)
+end)
+
+ns.On("TRADE_SKILL_ITEM_CRAFTED_RESULT", function(data)
+  if type(data) ~= "table" then return end
+  local itemID, qty = ns.plain(data.itemID), ns.plain(data.quantity)
+  if not itemID or not qty then return end
+  local o = open[itemID]
+  if o and GetTime() - o.at <= MATCH_WINDOW then
+    if o.entry.y == "result" then
+      o.entry.n = o.entry.n + qty -- a second result for the same cast (an extra from Master Chef)
+    else
+      o.entry.n, o.entry.y = qty, "result"
+    end
+  end
+end)
+
+function ns.CraftLogCount() return #log() end
+
+-- ---------------------------------------------------------------------------------------------
+-- Backfill: crafts logged before prices were recorded get the reagent prices of their day from
+-- Auctionator's price history (midpoint of that day's lowest and highest low; the nearest day
+-- scanned within a week when that day wasn't), or the vendor price when it's lower. Such
+-- entries get p = "history". Reagents with neither stay unpriced and are tried again next time.
+-- ---------------------------------------------------------------------------------------------
+local HISTORY_REACH = 7 -- days
+
+local function historyPrice(itemID, t)
+  local A = Auctionator
+  local db = A and A.Database and A.Database.db
+  local day0 = A and A.Constants and A.Constants.SCAN_DAY_0
+  if type(db) ~= "table" or not day0 then return end
+  local d = db[tostring(itemID)]
+  if type(d) ~= "table" or type(d.h) ~= "table" then return end
+  local want = math.floor((t - day0) / 86400)
+  local best, bestDist
+  for k in pairs(d.h) do
+    local day = tonumber(k)
+    if day then
+      -- earlier days win ties: the price you could have bought at before crafting
+      local dist = math.abs(day - want) + (day > want and 0.5 or 0)
+      if dist <= HISTORY_REACH + 0.5 and (not bestDist or dist < bestDist) then best, bestDist = k, dist end
+    end
+  end
+  if not best then return end
+  local hi = tonumber(d.h[best])
+  local lo = tonumber(d.l and d.l[best]) or hi
+  if hi and lo and hi > 0 then return (hi + lo) / 2 end
+end
+
+local function pastPrice(itemID, t)
+  local unit = historyPrice(itemID, t)
+  local v = ns.VendorPrice and ns.VendorPrice(itemID)
+  if v and v > 0 and (not unit or v < unit) then unit = v end
+  return unit and math.floor(unit + 0.5) or nil
+end
+
+-- Returns how many entries got prices.
+function ns.BackfillCraftPrices()
+  local fixed = 0
+  for _, e in ipairs(log()) do
+    local changed = false
+    for _, g in ipairs(e.g or {}) do
+      if not g[3] then
+        local unit = pastPrice(g[1], e.t)
+        if unit then g[3], changed = unit, true end
+      end
+    end
+    if changed then e.p, fixed = "history", fixed + 1 end
+  end
+  if fixed > 0 then ns.Fire("SUB_CRAFT_LOGGED") end
+  return fixed
+end
+
+ns.On("SUB_LOGIN", function() C_Timer.After(5, ns.BackfillCraftPrices) end)
+
+-- ---------------------------------------------------------------------------------------------
+-- Queries
+-- ---------------------------------------------------------------------------------------------
+local BATCH_GAP = 60   -- seconds: casts of one recipe closer than this are one batch
+local RECENT = 30 * 86400
+
+-- One craft's reagent cost: total, and how it was priced: "then" (every reagent priced when
+-- crafted), "now" (some priced at today's prices), or nil when a reagent has no price at all.
+local function entryCost(e)
+  local total, how = 0, "then"
+  for _, g in ipairs(e.g or {}) do
+    local unit = g[3]
+    if not unit then
+      unit = ns.BuyUnit and ns.BuyUnit(g[1], g[2])
+      how = "now"
+    end
+    if not unit then return nil, nil end
+    total = total + unit * g[2]
+  end
+  return total, how
+end
+
+-- Crafted items, most recently made first: { {itemID=, made=, recent=, last=}, ... }
+function ns.CraftLogItems()
+  local byItem, out = {}, {}
+  local cutoff = time() - RECENT
+  for _, e in ipairs(log()) do
+    if e.o then
+      local it = byItem[e.o]
+      if not it then
+        it = { itemID = e.o, made = 0, recent = 0, last = 0 }
+        byItem[e.o] = it
+        out[#out + 1] = it
+      end
+      it.made = it.made + (e.n or 1)
+      if e.t >= cutoff then it.recent = it.recent + (e.n or 1) end
+      if e.t > it.last then it.last = e.t end
+    end
+  end
+  table.sort(out, function(a, b) return a.last > b.last end)
+  return out
+end
+
+local function addReagents(into, e)
+  for _, g in ipairs(e.g or {}) do
+    local r = into.byID[g[1]]
+    if not r then
+      r = { itemID = g[1], qty = 0, cost = 0, priced = true }
+      into.byID[g[1]] = r
+      into.list[#into.list + 1] = r
+    end
+    r.qty = r.qty + g[2]
+    local unit = g[3] or (ns.BuyUnit and ns.BuyUnit(g[1], g[2]))
+    if unit then r.cost = r.cost + unit * g[2] else r.priced = false end
+    if not g[3] then r.now = true end
+  end
+end
+
+-- One item's history:
+--   batches: newest first { t=, last=, char=, recipe=, crafts=, made=, cost=, each=, how=, reagents={...} }
+--   days:    oldest first { day="YYYY-MM-DD", t=, made=, cost=, each=, how= } (days with a price)
+--   made, recent (units in the last 30 days), avgEach (30 days, else all time), ahNow, saves,
+--   profs = { profKey = true }, chars = { charKey = true }
+function ns.CraftHistory(itemID)
+  local h = { batches = {}, days = {}, made = 0, recent = 0, profs = {}, chars = {} }
+  local cutoff = time() - RECENT
+  local entries = {}
+  for _, e in ipairs(log()) do
+    if e.o == itemID then entries[#entries + 1] = e end
+  end
+  table.sort(entries, function(a, b) return a.t < b.t end)
+
+  local batch, dayByKey = nil, {}
+  local sumAll, nAll, sumRecent, nRecent = 0, 0, 0, 0
+  for _, e in ipairs(entries) do
+    local n = e.n or 1
+    local cost, how = entryCost(e)
+    h.made = h.made + n
+    if e.t >= cutoff then h.recent = h.recent + n end
+    h.chars[e.c or "?"] = true
+    local r = ns.db.recipes[e.r]
+    if r and r.prof then h.profs[r.prof] = true end
+
+    if not (batch and batch.char == e.c and batch.recipe == e.r and e.t - batch.last <= BATCH_GAP) then
+      batch = { t = e.t, last = e.t, char = e.c, recipe = e.r, crafts = 0, made = 0, cost = 0, how = "then",
+                reagents = { list = {}, byID = {} } }
+      table.insert(h.batches, 1, batch)
+    end
+    batch.last, batch.crafts, batch.made = e.t, batch.crafts + 1, batch.made + n
+    addReagents(batch.reagents, e)
+    if e.p == "history" then batch.history = true end
+    if cost and batch.cost then
+      batch.cost = batch.cost + cost
+      if how == "now" then batch.how = "now" end
+    else
+      batch.cost, batch.how = nil, nil
+    end
+
+    if cost then
+      local key = date("%Y-%m-%d", e.t)
+      local d = dayByKey[key]
+      if not d then
+        d = { day = key, t = e.t, made = 0, cost = 0, how = "then" }
+        dayByKey[key] = d
+        h.days[#h.days + 1] = d
+      end
+      d.made, d.cost = d.made + n, d.cost + cost
+      if how == "now" then d.how = "now" end
+      sumAll, nAll = sumAll + cost, nAll + n
+      if e.t >= cutoff then sumRecent, nRecent = sumRecent + cost, nRecent + n end
+    end
+  end
+  for _, b in ipairs(h.batches) do
+    b.reagents = b.reagents.list
+    b.each = b.cost and b.made > 0 and b.cost / b.made or nil
+  end
+  for _, d in ipairs(h.days) do d.each = d.cost / d.made end
+  if nRecent > 0 then h.avgEach, h.avgWindow = sumRecent / nRecent, "30 days"
+  elseif nAll > 0 then h.avgEach, h.avgWindow = sumAll / nAll, "all time" end
+  h.ahNow = ns.ScanPrice and ns.ScanPrice(itemID)
+  if h.ahNow and h.avgEach then h.saves = h.ahNow - h.avgEach end
+  return h
+end

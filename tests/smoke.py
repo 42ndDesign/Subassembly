@@ -105,6 +105,7 @@ end
 geterrorhandler = function() return function(e) error(e, 0) end end
 GetTime = function() return os.clock() end
 time = os.time
+date = os.date
 InCombatLockdown = function() return false end
 UnitGUID = function() return "Player-1-0000AAAA" end
 UnitName = function() return "Aurless", "Rockbottom" end
@@ -147,7 +148,7 @@ C_Item = {
 BAGS = { [0] = { {2841, 2} }, [-1] = { {2841, 3}, {814, 5} } } -- bag -> list of {itemID, count}
 C_Container = {
   GetContainerNumSlots = function(bag) if bag == 0 then return 16 elseif bag == -1 then return 28 elseif bag >= 1 and bag <= 4 then return 0 else return 0 end end,
-  GetContainerItemInfo = function(bag, slot) local b = BAGS[bag]; local e = b and b[slot]; if e then return { itemID = e[1], stackCount = e[2] } end end,
+  GetContainerItemInfo = function(bag, slot) local b = BAGS[bag]; local e = b and b[slot]; if e then return { itemID = e[1], stackCount = e[2], isBound = e[3] } end end,
   PickupContainerItem = function() end, SplitContainerItem = function() end,
   GetContainerNumFreeSlots = function(bag) if bag == 0 then return 16 - #(BAGS[0] or {}) end return 0 end,
 }
@@ -390,6 +391,77 @@ check("finished plan stays by default", L("#NS.char.plans") == 2 and L("NS.char.
 L("function() NS.ClearFinishedPlans(); NS.settings.autoClearFinished = true; NS.AddPlan(2841, 2); FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 2841, quantity = 2 }); FlushTimers() end")()
 check("auto clear removes the finished plan", L("#NS.char.plans") == 1, L("#NS.char.plans"))
 L("function() NS.settings.autoClearFinished = false end")()
+
+print("Craft log")
+# Results from earlier sections are older than the match window.
+L("function() CLOCK0 = GetTime; GetTime = function() return CLOCK0() + 100 end; CL0 = NS.CraftLogCount() end")()
+# Smelt Bronze (yield 2): the cast, then its result event.
+L("""function()
+  FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast-1', 2659)
+  FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 2841, quantity = 2 }); FlushTimers()
+  CLE = NS.db.craftLog[#NS.db.craftLog]
+end""")()
+check("a craft is logged", L("NS.CraftLogCount()") == L("CL0") + 1, L("NS.CraftLogCount()"))
+check("entry has recipe, output, character", L("CLE.r == 2659 and CLE.o == 2841 and CLE.c == NS.CharKey() and CLE.t ~= nil"))
+check("reagents copied from the recipe", L("#CLE.g == 2 and CLE.g[1][1] == 2840 and CLE.g[1][2] == 1"))
+check("count from the result event", L("CLE.n == 2 and CLE.y == 'result'"), (L("CLE.n"), L("CLE.y")))
+# A second result for the same cast (Master Chef's extra).
+L("""function()
+  FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast-2', 2659)
+  FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 2841, quantity = 2 })
+  FireEvent('TRADE_SKILL_ITEM_CRAFTED_RESULT', { itemID = 2841, quantity = 1 }); FlushTimers()
+  CLE = NS.db.craftLog[#NS.db.craftLog]
+end""")()
+check("an extra result adds to its cast", L("CLE.n == 3 and CLE.y == 'result'"), (L("CLE.n"), L("CLE.y")))
+# No result event: the recipe's yield.
+L("""function()
+  FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast-3', 2657); FlushTimers()
+  CLE = NS.db.craftLog[#NS.db.craftLog]
+end""")()
+check("no result event: recipe yield", L("CLE.r == 2657 and CLE.n == 1 and CLE.y == 'yield'"), (L("CLE.n"), L("CLE.y")))
+L("function() FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast-4', 999999); FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'target', 'cast-5', 2659) end")()
+check("other spells and other units aren't logged", L("NS.CraftLogCount()") == L("CL0") + 3)
+check("reagent prices recorded", L("NS.db.craftLog[CL0 + 1].g[1][3]") == 160 and L("NS.db.craftLog[CL0 + 1].g[2][3]") == 140,
+      (L("NS.db.craftLog[CL0 + 1].g[1][3]"), L("NS.db.craftLog[CL0 + 1].g[2][3]")))
+L("function() CH = NS.CraftHistory(2841) end")()
+check("history: two casts are one batch", L("#CH.batches") == 1 and L("CH.batches[1].crafts") == 2 and L("CH.made") == 5,
+      (L("#CH.batches"), L("CH.made")))
+check("history: cost each from prices then", L("CH.batches[1].cost") == 600 and L("CH.batches[1].each") == 120 and L("CH.batches[1].how") == "then",
+      (L("CH.batches[1].cost"), L("CH.batches[1].each")))
+check("history: avg each, AH now, saves", L("CH.avgEach") == 120 and L("CH.ahNow") == 195 and L("CH.saves") == 75,
+      (L("CH.avgEach"), L("CH.ahNow"), L("CH.saves")))
+# An entry from before prices were recorded, two days ago: priced at today's prices.
+L("""function()
+  table.insert(NS.db.craftLog, 1, { t = time() - 2 * 86400, c = NS.CharKey(), r = 2659, o = 2841, n = 2, y = 'yield',
+    g = { {2840, 1}, {3576, 1} } })
+  CH = NS.CraftHistory(2841)
+end""")()
+check("history: old entry is its own batch, priced now", L("#CH.batches") == 2 and L("CH.batches[2].how") == "now" and L("#CH.days") == 2,
+      (L("#CH.batches"), L("CH.batches[2].how"), L("#CH.days")))
+check("history: newest batch first", L("CH.batches[1].t > CH.batches[2].t"))
+# Backfill from Auctionator's history: 2840 was scanned the day before and the day after the old
+# craft (the earlier day wins a tie); 3576 never was, so it stays priced now.
+L("""function()
+  Auctionator.Constants = { SCAN_DAY_0 = time({ year = 2020, month = 1, day = 1, hour = 0 }) }
+  local want = math.floor((NS.db.craftLog[1].t - Auctionator.Constants.SCAN_DAY_0) / 86400)
+  Auctionator.Database = { db = { ["2840"] = { h = { [tostring(want - 1)] = 200, [tostring(want + 1)] = 300 },
+                                                l = { [tostring(want - 1)] = 100, [tostring(want + 1)] = 300 } } } }
+  BF = NS.BackfillCraftPrices()
+  CH = NS.CraftHistory(2841)
+end""")()
+check("backfill prices the old entry from history", L("BF") == 1 and L("NS.db.craftLog[1].g[1][3]") == 150 and L("NS.db.craftLog[1].p") == "history",
+      (L("BF"), L("NS.db.craftLog[1].g[1][3]")))
+check("backfill leaves unscanned reagents alone", L("NS.db.craftLog[1].g[2][3]") is None and L("CH.batches[2].how") == "now" and L("CH.batches[2].history") == True)
+check("backfill skips priced entries", L("NS.BackfillCraftPrices()") == 0)
+L("function() Auctionator.Database = nil; Auctionator.Constants = nil end")()
+check("items list has the bar", L("""(function() for _, it in ipairs(NS.CraftLogItems()) do if it.itemID == 2841 then return it.made end end end)()""") == 7)
+L("function() NS.ShowCraftLog(2841); FlushTimers() end")()
+check("craft log window opens", L("SubassemblyCraftLogFrame:IsShown()"))
+L("function() SubassemblyCraftLogFrame.search:SetText('bron'); RunScript_(SubassemblyCraftLogFrame.search, 'OnTextChanged', true) end")()
+L("function() SlashCmdList.SUBASSEMBLY('crafts'); FlushTimers() end")()
+check("/sub crafts toggles it", not L("SubassemblyCraftLogFrame:IsShown()"))
+L("function() table.remove(NS.db.craftLog, 1) end")()
+L("function() GetTime = CLOCK0; CLOCK0 = nil; FlushTimers() end")()
 
 print("Slash commands")
 for cmd in ("", "status", "list", "help", "add 2840 3", "options"):
@@ -731,6 +803,8 @@ L("""function()
 end""")()
 check("list keeps 3 items", L("#LIST.items") == 3)
 check("bronze stock: 7 bags + 3 bank, 5 on the AH", L("ROWS[1].stock.have") == 10 and L("ROWS[1].stock.ah") == 5, (L("ROWS[1].stock.have"), L("ROWS[1].stock.ah")))
+L("function() BAGS[0][2] = {7506, 1, true}; BAGS[0][3] = {7506, 1}; BOUNDROWS = NS.ListRows(LIST); BAGS[0][2] = nil; BAGS[0][3] = nil end")()
+check("a soulbound copy isn't stock", L("BOUNDROWS[2].stock.have") == 1 and L("BOUNDROWS[2].stock.bound") == 1, (L("BOUNDROWS[2].stock.have"), L("BOUNDROWS[2].stock.bound")))
 check("bronze short 15: 8 crafts of 2", L("ROWS[1].line.short") == 15 and L("ROWS[1].line.crafts") == 8 and L("ROWS[1].line.add") == 16)
 check("unknown recipe has no line", L("ROWS[3].line == nil and ROWS[3].short == 5"))
 L("""function()
@@ -826,7 +900,8 @@ print("Leaked globals")
 allowed = {"MerchantFrame", "SubassemblyDB", "SubassemblyCharDB", "SubassemblyFrame", "SubassemblyCraftButton",
            "SubassemblyWindowCraftButton", "LibDBIcon10_Subassembly", "SubassemblyProfessionsButton", "SubassemblyAddRecipeButton", "SLASH_SUBASSEMBLY1", "SLASH_SUBASSEMBLY2",
            "Subassembly_OnAddonCompartmentClick", "Subassembly_Toggle", "BINDING_HEADER_SUBASSEMBLY",
-           "BINDING_NAME_CLICK SubassemblyCraftButton:LeftButton", "BINDING_NAME_SUBASSEMBLY_TOGGLE"}
+           "BINDING_NAME_CLICK SubassemblyCraftButton:LeftButton", "BINDING_NAME_SUBASSEMBLY_TOGGLE",
+           "SubassemblyCraftLogFrame", "BINDING_NAME_SUBASSEMBLY_CRAFTLOG", "Subassembly_ToggleCraftLog"}
 names = L("function() local t = {} for k in pairs(_G) do if type(k) == 'string' and (k:find('^Sub') or k:find('SUBASSEMBLY') or k:find('Subassembly')) then t[#t+1] = k end end return t end")()
 extra = [n for n in names.values() if n not in allowed and not n.startswith("SubassemblyList")]
 check("no unexpected globals", not extra, extra)

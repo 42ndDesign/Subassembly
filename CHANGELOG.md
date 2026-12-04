@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.0
+
+- **Craft log.** Every craft any of your characters makes is recorded in Subassembly's saved variables: when, which character, the recipe, how many it made (the client's real result when it reports one, Master Chef extras included, else the recipe's yield) and the reagents it used. Tools outside the game can read it to tie each sale back to the craft and what it cost. Only recipes Subassembly has seen are logged, so open each profession window once. The log keeps the newest 20,000 crafts. `/sub status` shows how many are recorded.
+- **Craft Log window.** `/sub crafts`, the book button at the bottom of the main window, or a key binding opens a second window. Pick anything you've crafted (or search for it) to see how many you made in the last 30 days, what each cost on average next to the AH price now, a bar chart of cost each per day you crafted it, and every batch with its reagents priced as they were at the time. Reagent prices (live quote, last scan or vendor) are now saved with each craft. Crafts logged before this get their reagents priced from Auctionator's history for the day they were made (the midpoint of that day's low and high, or the nearest scan within a week); any reagent still without a price uses today's and is marked with ~.
+- **Soulbound copies aren't stock.** A list's "Have" leaves out soulbound copies in this character's bags and bank (say, the Bind on Use gadget you've used yourself), so a target of 1 still asks for one to sell. The row's tooltip shows them as "Soulbound (not counted)". Your other characters' copies still count: BagBrother and Syndicator don't say whether an item is bound.
+
 ## v0.7.0
 
 - **Adding to a list by name.** Start typing in the Lists tab's search box and it suggests the items your characters can craft that match (names that start with what you typed come first). Click one, or use Up/Down and Enter. Items already on the list are greyed out. Adding by item ID is gone.

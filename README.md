@@ -24,6 +24,8 @@ from, and [docs/SPEC.md](docs/SPEC.md) for the design.
 | `Queue.lua` | Craft Next secure button, profession opening, progress, diagnostics |
 | `Logistics.lua` | Auctionator shopping list, quotes, bank grab, vendor buying |
 | `Lists.lua` | Lists with target stock, own-auction tracking, Restock |
+| `CraftLog.lua` | Log of every craft (with reagent prices then) and the history queries |
+| `CraftLogUI.lua` | The Craft Log window: crafted items, cost each over time, batches |
 | `UI*.lua`, `Options.lua` | Docked panel (plan picker, Next card, Tree/Shopping/Queue/Opportunities views), options panel |
 | `Minimap.lua` | Minimap button (LibDataBroker launcher shown by LibDBIcon) |
 | `Libs/` | Embedded libraries, unmodified: LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0 |

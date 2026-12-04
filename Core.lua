@@ -36,6 +36,7 @@ local DEFAULTS = {
   shared = { plans = {}, nextPlanID = 1 }, -- the account's plans while alts may craft (useAltRecipes)
   lists = {},        -- { { id, name, items = { { itemID, target } } } }: target stock (Lists.lua)
   nextListID = 1,
+  craftLog = {},     -- { { t, c = charKey, r = recipeID, o = output, n = made, y, g = { {itemID, qty, price then} } } } (CraftLog.lua)
 }
 
 -- Per character: plans (unless they're shared, see ns.PlanBook) and craft bookkeeping.
@@ -211,6 +212,7 @@ local HELP = {
   "/sub list - send the shopping list to Auctionator",
   "/sub quote - live-quote the shopping list (AH open)",
   "/sub grab - move planned materials from the bank to your bags (bank open)",
+  "/sub crafts - the craft log: what you've made and what it cost",
   "/sub options - settings",
   "/sub minimap - show or hide the minimap button",
   "/sub read - open and read each profession Subassembly hasn't seen yet",
@@ -240,6 +242,8 @@ SlashCmdList.SUBASSEMBLY = function(msg)
     ns.QuoteShoppingList()
   elseif cmd == "grab" then
     ns.GrabFromBank()
+  elseif cmd == "crafts" or cmd == "log" then
+    ns.ToggleCraftLog()
   elseif cmd == "options" or cmd == "config" then
     ns.OpenOptions()
   elseif cmd == "read" then
@@ -267,3 +271,5 @@ BINDING_HEADER_SUBASSEMBLY = "Subassembly"
 _G["BINDING_NAME_CLICK SubassemblyCraftButton:LeftButton"] = "Craft next step"
 BINDING_NAME_SUBASSEMBLY_TOGGLE = "Open / close the planner"
 function Subassembly_Toggle() ns.ToggleWindow() end
+BINDING_NAME_SUBASSEMBLY_CRAFTLOG = "Open / close the craft log"
+function Subassembly_ToggleCraftLog() ns.ToggleCraftLog() end

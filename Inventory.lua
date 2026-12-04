@@ -49,10 +49,15 @@ function ns.EachSlot(bagIDs, fn)
   end
 end
 
+-- Returns counts, bound: every item, and how many of those are soulbound (they can be crafted
+-- with here, but not sold or mailed).
 local function countBags(bagIDs)
-  local counts = {}
-  ns.EachSlot(bagIDs, function(_, _, id, count) counts[id] = (counts[id] or 0) + count end)
-  return counts
+  local counts, bound = {}, {}
+  ns.EachSlot(bagIDs, function(_, _, id, count, info)
+    counts[id] = (counts[id] or 0) + count
+    if info.isBound then bound[id] = (bound[id] or 0) + count end
+  end)
+  return counts, bound
 end
 
 function ns.BagCounts() return countBags(ns.InventoryBagIDs()) end
@@ -61,7 +66,7 @@ function ns.BagCounts() return countBags(ns.InventoryBagIDs()) end
 local bankOpen = false
 local function snapshotBank()
   if not bankOpen then return end
-  ns.char.bank = countBags(ns.BankBagIDs())
+  ns.char.bank, ns.char.bankBound = countBags(ns.BankBagIDs())
   ns.char.bankSeen = time()
 end
 ns.On("BANKFRAME_OPENED", function() bankOpen = true; snapshotBank(); ns.Fire("SUB_INVENTORY_CHANGED") end)
@@ -71,7 +76,7 @@ function ns.BankIsOpen() return bankOpen end
 
 function ns.BankCounts()
   if bankOpen then snapshotBank() end
-  return ns.char.bank or {}
+  return ns.char.bank or {}, ns.char.bankBound or {}
 end
 
 -- Inventory changes are bursty; coalesce them.
@@ -176,7 +181,8 @@ function ns.AltCounts(wanted)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- The planner's pool: { [itemID] = { bags=, bank=, alts={ {owner, n} } } } for wanted items
+-- The planner's pool: { [itemID] = { bags=, bank=, bound=, alts={ {owner, n} } } } for wanted
+-- items. bound is how many of bags+bank are soulbound (still fine as materials here).
 -- ---------------------------------------------------------------------------------------------
 -- The charKey of one of your characters named `name` (as BagBrother or Syndicator give it:
 -- "Name" or "Name-Realm"), or nil.
@@ -196,7 +202,8 @@ end
 -- withAlts: count other characters' items (default: the useAltInventory setting).
 function ns.BuildPool(wanted, withAlts)
   if withAlts == nil then withAlts = ns.settings.useAltInventory end
-  local bags, bank = ns.BagCounts(), ns.BankCounts()
+  local bags, bagsBound = ns.BagCounts()
+  local bank, bankBound = ns.BankCounts()
   local mail = ns.MailCounts and ns.MailCounts(true) or {}
   local incoming = ns.IncomingCounts and ns.IncomingCounts() or {}
   local alts = withAlts and ns.AltCounts(wanted) or {}
@@ -205,7 +212,7 @@ function ns.BuildPool(wanted, withAlts)
   local pool = {}
   for id in pairs(wanted) do
     local entry = { bags = bags[id] or 0, mail = mail[id] or 0, incoming = incoming[id] or 0,
-      bank = bank[id] or 0, alts = {} }
+      bank = bank[id] or 0, bound = (bagsBound[id] or 0) + (bankBound[id] or 0), alts = {} }
     local byKey = {}
     for _, a in ipairs(alts[id] or {}) do
       local owner = ns.CharKeyByName(a.owner) or a.owner
