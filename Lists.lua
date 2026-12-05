@@ -67,9 +67,24 @@ local function readOwnedAuctions()
   ns.Fire("SUB_INVENTORY_CHANGED")
 end
 
+-- Any addon's QueryOwnedAuctions answers everyone (one OWNED_AUCTIONS_UPDATED), so ask only
+-- when nobody has since the list went stale (another addon, e.g. FirstListing, often has).
+-- Counted through a hook, not timed: a request and a post can land in the same frame.
+local asks, staleAsks, answeredAsks = 0, 0, 0
+local OWNED_WAIT = 5 -- someone else asked: seconds to wait for the answer before asking ourselves
+
 local function queryOwned(tries)
   local AH = C_AuctionHouse
   if not ahOpen or not (AH and AH.QueryOwnedAuctions) then return end
+  if answeredAsks > staleAsks then return end -- already answered
+  if asks > staleAsks then
+    -- someone asked: if no answer comes, the request was lost; ask ourselves
+    local waitingOn = asks
+    C_Timer.After(OWNED_WAIT, function()
+      if answeredAsks <= staleAsks and asks == waitingOn then staleAsks = asks; queryOwned() end
+    end)
+    return
+  end
   tries = tries or 0
   if AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady() and tries < 10 then
     C_Timer.After(0.5, function() queryOwned(tries + 1) end)
@@ -78,6 +93,9 @@ local function queryOwned(tries)
   local order = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0
   pcall(AH.QueryOwnedAuctions, { { sortOrder = order, reverseSort = false } })
 end
+
+-- the owned list changed (or the AH just opened): only a request from now on will do
+local function ownedStale() staleAsks = asks end
 
 local function noteposted(itemLocation, duration, quantity)
   local id = C_Item and C_Item.GetItemID and itemLocation and select(2, pcall(C_Item.GetItemID, itemLocation))
@@ -102,18 +120,29 @@ local function hookPosting()
   if C_AuctionHouse.PostItem then
     hooksecurefunc(C_AuctionHouse, "PostItem", function(item, duration, quantity) noteposted(item, duration, quantity) end)
   end
+  if C_AuctionHouse.QueryOwnedAuctions then
+    hooksecurefunc(C_AuctionHouse, "QueryOwnedAuctions", function() asks = asks + 1 end)
+  end
 end
 
 ns.On("AUCTION_HOUSE_SHOW", function()
   ahOpen = true
   hookPosting()
+  ownedStale()
   C_Timer.After(0.3, function() queryOwned() end)
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function() ahOpen = false end)
-ns.On("OWNED_AUCTIONS_UPDATED", function() if ahOpen then readOwnedAuctions() end end)
+ns.On("OWNED_AUCTIONS_UPDATED", function()
+  answeredAsks = asks
+  if ahOpen then readOwnedAuctions() end
+end)
 -- a post or cancel: the server's list is the truth once it answers
-ns.On("AUCTION_HOUSE_AUCTION_CREATED", function() C_Timer.After(1, function() queryOwned() end) end)
-ns.On("AUCTION_CANCELED", function() C_Timer.After(1, function() queryOwned() end) end)
+local function afterChange()
+  ownedStale()
+  C_Timer.After(1, function() queryOwned() end)
+end
+ns.On("AUCTION_HOUSE_AUCTION_CREATED", afterChange)
+ns.On("AUCTION_CANCELED", afterChange)
 
 -- { [itemID] = { n=, by = { {owner=charKey, n=} } } } for wanted items, every character; plus
 -- the oldest "seen" among characters with a record (nil when no character has one).

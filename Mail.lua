@@ -236,6 +236,26 @@ local function freeSlots()
   return n
 end
 
+-- What to take now: planned attachments in craft order, while they fit (Gather.lua). Only
+-- readable at a mailbox.
+function ns.MailTakePlan()
+  if not mailOpen then return end
+  if not ns.model then ns.Recalc() end
+  local chunks = {}
+  for i = 1, GetInboxNumItems() do
+    local items, cod = letter(i)
+    if not cod then
+      for _, a in ipairs(items) do
+        chunks[a.id] = chunks[a.id] or {}
+        table.insert(chunks[a.id], a.count)
+      end
+    end
+  end
+  local bags, stacks, free = ns.BagSpace()
+  return ns.Gather.Plan({ steps = ns.GatherSteps(ns.model), want = ns.model.alloc.collect, bags = bags,
+    stacks = stacks, free = free, maxStack = ns.MaxStack, chunks = chunks })
+end
+
 local taking = false
 -- done (optional) runs when it has finished, whatever happened.
 function ns.TakeFromMail(quiet, done)
@@ -247,9 +267,13 @@ function ns.TakeFromMail(quiet, done)
   if not mailOpen then return bail("open a mailbox first.") end
   if InCombatLockdown() then return bail() end
   ns.Recalc()
-  local want = {}
-  for id, n in pairs(ns.model.alloc.collect or {}) do want[id] = n end
-  if not next(want) then return bail("nothing planned is in the mail.") end
+  if not next(ns.model.alloc.collect or {}) then return bail("nothing planned is in the mail.") end
+  local plan = ns.MailTakePlan()
+  local want = plan.take
+  if not next(want) then
+    return bail("your bags are nearly full: craft what you can first, then take the rest from the mail.")
+  end
+  local note = ns.Gather.StopNote(plan, "in the mail")
 
   taking = true
   ns.HoldRecalc(true)
@@ -258,7 +282,8 @@ function ns.TakeFromMail(quiet, done)
     taking = false
     ns.HoldRecalc(false)
     if took > 0 or not quiet then
-      ns.Print(msg or ("took %d item%s from the mail."):format(took, took == 1 and "" or "s"))
+      ns.Print(msg or ("took %d item%s from the mail.%s"):format(took, took == 1 and "" or "s",
+        note and (" " .. note) or ""))
     end
     C_Timer.After(0.6, ns.Invalidate) -- after the last bag update
     if done then C_Timer.After(0.7, done) end

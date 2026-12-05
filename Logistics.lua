@@ -90,7 +90,8 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 end)
 
 -- ---------------------------------------------------------------------------------------------
--- Bank grab: move planned materials from the bank into the bags, one stack per step
+-- Bank grab: planned materials from the bank into the bags, in craft order while they fit
+-- (Gather.lua), topping up stacks you already carry before using an empty slot
 -- ---------------------------------------------------------------------------------------------
 local REAGENT_BAG = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
 local function freeBagSlot(exclude, itemID)
@@ -105,23 +106,48 @@ local function freeBagSlot(exclude, itemID)
   end
 end
 
+-- A stack of itemID in the bags with room left: bag, slot, room.
+local function partialStack(itemID)
+  local max, bag, slot, room = ns.MaxStack(itemID)
+  ns.EachSlot(ns.InventoryBagIDs(), function(b, s, id, count, info)
+    if id == itemID and count < max and not info.isLocked then
+      bag, slot, room = b, s, max - count
+      return false
+    end
+  end)
+  return bag, slot, room
+end
+
+function ns.BankGrabPlan()
+  if not ns.model then ns.Recalc() end
+  local bags, stacks, free = ns.BagSpace()
+  return ns.Gather.Plan({ steps = ns.GatherSteps(ns.model), want = ns.model.alloc.grab, bags = bags,
+    stacks = stacks, free = free, maxStack = ns.MaxStack })
+end
+
 local grabbing = false
 function ns.GrabFromBank(quiet)
   if grabbing then return end
   if not ns.BankIsOpen() then if not quiet then ns.Print("open your bank first.") end return end
   if InCombatLockdown() then return end
   ns.Recalc()
+  if not next(ns.model.alloc.grab) then if not quiet then ns.Print("nothing to take from the bank.") end return end
+  local plan = ns.BankGrabPlan()
   local want = {}
-  for id, n in pairs(ns.model.alloc.grab) do want[id] = n end
-  if not next(want) then if not quiet then ns.Print("nothing to take from the bank.") end return end
+  for id, n in pairs(plan.take) do want[id] = n end
+  if not next(want) then
+    ns.Print("your bags are nearly full: craft what you can first, then take the rest from the bank.")
+    return
+  end
+  local note = ns.Gather.StopNote(plan, "in the bank")
 
-  -- one move per tick: pick a bank stack (or split part of it) and drop it in an empty bag slot
+  -- one move per tick: part or all of a bank stack onto a bag stack with room, or an empty slot
   local moves = {}
   ns.EachSlot(ns.BankBagIDs(), function(bag, slot, id, count)
     local need = want[id]
     if need and need > 0 then
       local n = math.min(count, need)
-      moves[#moves + 1] = { bag = bag, slot = slot, id = id, n = n, whole = n == count }
+      moves[#moves + 1] = { bag = bag, slot = slot, id = id, n = n }
       want[id] = need - n
     end
   end)
@@ -130,6 +156,13 @@ function ns.GrabFromBank(quiet)
   grabbing = true
   ns.HoldRecalc(true)
   local i, moved, reserved, last = 1, 0, {}, nil
+  local function finish(msg)
+    grabbing = false
+    ns.HoldRecalc(false)
+    ClearCursor()
+    ns.Print(msg)
+    C_Timer.After(0.6, ns.Invalidate) -- after the last bag update
+  end
   local function step()
     -- did the previous move land?
     if last then
@@ -137,31 +170,29 @@ function ns.GrabFromBank(quiet)
       last = nil
     end
     if i > #moves or not ns.BankIsOpen() then
-      grabbing = false
-      ns.HoldRecalc(false)
-      ClearCursor()
-      ns.Print(("took %d stack%s from the bank."):format(moved, moved == 1 and "" or "s"))
-      C_Timer.After(0.6, ns.Invalidate) -- after the last bag update
-      return
+      return finish(("took %d stack%s from the bank.%s"):format(moved, moved == 1 and "" or "s",
+        note and (" " .. note) or ""))
     end
     local m = moves[i]
     local info = GetContainerItemInfo(m.bag, m.slot)
     if not info or ns.plain(info.itemID) ~= m.id then i = i + 1; C_Timer.After(0, step) return end
     if info.isLocked then C_Timer.After(0.2, step) return end
-    local bag, slot = freeBagSlot(reserved, m.id)
-    if not bag then
-      grabbing = false
-      ns.HoldRecalc(false)
-      ns.Print("your bags are full; the rest stays in the bank.")
-      C_Timer.After(0.6, ns.Invalidate) -- after the last bag update
-      return
+    local have = ns.plain(info.stackCount) or m.n
+    local n = math.min(m.n, have)
+    local bag, slot, room = partialStack(m.id)
+    if bag then
+      n = math.min(n, room)
+    else
+      bag, slot = freeBagSlot(reserved, m.id)
+      if not bag then return finish("your bags are full; the rest stays in the bank.") end
+      reserved[bag .. ":" .. slot] = true
     end
     ClearCursor()
-    if m.whole then PickupContainerItem(m.bag, m.slot) else SplitContainerItem(m.bag, m.slot, m.n) end
+    if n >= have then PickupContainerItem(m.bag, m.slot) else SplitContainerItem(m.bag, m.slot, n) end
     PickupContainerItem(bag, slot)
-    reserved[bag .. ":" .. slot] = true
     last = { bag = bag, slot = slot }
-    i = i + 1
+    m.n = m.n - n
+    if m.n <= 0 then i = i + 1 end
     C_Timer.After(0.3, step)
   end
   step()

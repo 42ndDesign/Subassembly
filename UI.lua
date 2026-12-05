@@ -152,18 +152,21 @@ function ns.NextCard()
       secondary = { text = "Live prices", fn = ns.QuoteShoppingList,
         tip = "Walks the real listings for each item and quantity. Quotes replace the scan price for 10 minutes." } }
   end
-  if ns.BankIsOpen() and next(m.alloc.grab) then
+  -- At the bank or a mailbox: take the next materials, unless the bags have no room for them
+  -- (then the craft card below says what to do).
+  local grabPlan = ns.BankIsOpen() and next(m.alloc.grab) and ns.BankGrabPlan()
+  if grabPlan and next(grabPlan.take) then
     local sends = countMail(m, ns.CharKey())
-    return { label = "NEXT · AT THE BANK", headline = "Take " .. plural(countGrab(m), "item") .. " from your bank",
-      reason = sends > 0 and "Crafting and mail both go from your bags, so these move there. Some are for your alts: send them at a mailbox."
-        or "Crafting only uses your bags, so these move there.",
+    return { label = "NEXT · AT THE BANK", headline = "Take " .. plural(ns.Count(grabPlan.take), "item") .. " from your bank",
+      reason = (sends > 0 and "Crafting and mail both go from your bags, so these move there. Some are for your alts: send them at a mailbox."
+        or "Crafting only uses your bags, so these move there.") .. (grabPlan.left and " Only what fits for now: the next steps' materials, in craft order." or ""),
       action = { text = "Grab from bank", enabled = true, fn = ns.GrabFromBank } }
   end
-  if ns.MailIsOpen() and next(m.alloc.collect) then
-    local n = 0
-    for _ in pairs(m.alloc.collect) do n = n + 1 end
-    return { label = "NEXT · AT THE MAILBOX", headline = "Take " .. plural(n, "item") .. " from the mail",
-      reason = "Only what your plans need. COD letters, gold and everything else stay put.",
+  local mailPlan = ns.MailIsOpen() and next(m.alloc.collect) and ns.MailTakePlan()
+  if mailPlan and next(mailPlan.take) then
+    return { label = "NEXT · AT THE MAILBOX", headline = "Take " .. plural(ns.Count(mailPlan.take), "item") .. " from the mail",
+      reason = "Only what your plans need. COD letters, gold and everything else stay put."
+        .. (mailPlan.left and " Only what fits for now: the next steps' materials, in craft order." or ""),
       action = { text = "Take from mail", enabled = true, fn = function() ns.TakeFromMail(false) end } }
   end
   if ns.MailIsOpen() then
@@ -248,7 +251,13 @@ function ns.NextCard()
         or where == "incoming" and "It's on the way by mail." or where == "buy" and "It's on the shopping list."
         or "Subassembly can't tell which item it is.")
   else
-    card.headline = "Get the materials"
+    -- with nothing left to buy, say where the rest is
+    local bought = #m.shopping == 0
+    local inMail, inBank = bought and next(m.alloc.collect) ~= nil, bought and next(m.alloc.grab) ~= nil
+    card.headline = (grabPlan or mailPlan) and "Make room in your bags"
+      or inMail and "Take the next materials from the mail"
+      or inBank and "Take the next materials from your bank"
+      or "Get the materials"
     local bits = {}
     if #m.shopping > 0 then bits[#bits + 1] = ("%s to buy (%s)"):format(plural(#m.shopping, "item"), ns.Money(m.buyTotal)) end
     local g, mail, send = countGrab(m), countMail(m, nil, ns.CharKey()), countMail(m, ns.CharKey())
@@ -262,6 +271,9 @@ function ns.NextCard()
     if between > 0 then bits[#bits + 1] = between .. " to mail between alts" end
     if #(m.tools or {}) > 0 then bits[#bits + 1] = plural(#m.tools, "tool") .. " to carry" end
     card.reason = (#bits > 0 and table.concat(bits, ", ") .. ". " or "") .. "See Shopping."
+    if grabPlan or mailPlan then
+      card.reason = "The next materials don't fit and nothing can be crafted yet. Free a few bag slots, then take them."
+    end
   end
   return card
 end

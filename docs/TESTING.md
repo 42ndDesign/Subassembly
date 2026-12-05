@@ -24,12 +24,14 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] The Next card names what to do: "Get the materials" before shopping, "Craft N × …" once the materials are in your bags.
 - [ ] Shopping view: Auction House section, bank section (after you've opened the bank once).
 - [ ] At the bank: the Next card says **Grab from bank**; it moves the listed stacks into your bags.
+- [ ] With FirstListing (or another add-on that reads your auctions) on: post an auction. Subassembly doesn't ask for your auctions again when the other add-on already has, and Lists still show the new auction as on the AH.
 - [ ] At the AH: the list gets quoted on open (chat says "live quotes updated"); rows show *live quote*.
 - [ ] At the AH the Next card says **Search in Auctionator**: a "Subassembly" list appears in Auctionator's Shopping tab with quantities.
 - [ ] At a trade-goods vendor: the Next card's **Buy from vendor** buys the planned Flasks of Oil (if the vendor sells them),
       in whole bundles. Then buy something by hand from the same vendor: does it still work?
 - [ ] Buy a planned reagent at the AH (through Auctionator). The Shopping view moves it to **Your mailbox** as *on the way*, and it leaves the buy list.
 - [ ] Open a mailbox: the panel opens beside it, the item shows as *mailbox*, and **Take from mail** takes only planned items. A COD letter and other mail stay put.
+- [ ] With a big restock in the mail and only a few bag slots free: **Take from mail** takes the first steps' materials (deepest first), leaves 2 slots free and says in chat from which step on the rest stays. Craft them, take again: the next steps' materials come out. The bank grab does the same, and fills stacks you already carry first.
 - [ ] Mail a planned reagent from an alt to this character; log in here: it shows as *on the way* before you visit a mailbox.
 - [ ] With alt inventory on, an item under **Mail from <alt>** has a **Buy** button: click it and the item moves to the Auction House (or Vendor) section with a **Mail** button; `/reload` keeps it; **Mail** puts it back under Mail from <alt>. Finish or clear those plans, then plan something that uses the item again: it's mailed from the alt as usual.
 - [ ] Options: turn on "Take planned materials from the mail automatically" and "…from the bank automatically"; opening the mailbox / bank takes them without a click.

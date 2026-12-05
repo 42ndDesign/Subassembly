@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.3
+
+- **Taking materials no longer fills your bags with half of everything.** Take from mail and Grab from bank now take materials in craft order, one step's full set at a time, and stop while 2 bag slots are still free so the crafts have somewhere to put what they make. If a step's set doesn't all fit, they take as many whole crafts' worth as fit. Before, they took whatever came first in the mailbox or bank until the bags were full, which could leave no step with everything it needs and no room to craft. When some is left behind, the chat line says from which step on; craft, then take more. Mail attachments are taken whole, so a step may get a little more than it needs.
+- **Grab from bank tops up stacks you already carry** before using an empty slot.
+- **The Next card knows when your bags are full.** At a mailbox or the bank it only offers to take what fits. When nothing fits and nothing can be crafted, it says to free a few bag slots. With nothing left to buy, it says whether the rest is in the mail or the bank.
+- **Fewer auction house requests.** After you post or cancel an auction, Subassembly asks the server for your auctions only if no other add-on (FirstListing, say) already has: everyone gets the same answer. If another add-on's request goes unanswered for 5 seconds, Subassembly asks itself.
+
 ## v0.8.2
 
 - **Buy instead of mailing from an alt.** In the Shopping tab, each item under "Mail from <alt>" has a **Buy** button: Subassembly leaves that alt's copies alone and puts what's needed on the buy list. It's a one-off: it applies to the current plans (or the selected one) and ends with them, so new plans mail from alts as usual. The bought row has a **Mail** button to undo it. Lists still count the alt's copies as stock.

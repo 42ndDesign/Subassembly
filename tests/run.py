@@ -1,4 +1,4 @@
-"""Offline tests for Subassembly's pure modules (Planner.lua, Util.lua money formatting).
+"""Offline tests for Subassembly's pure modules (Planner.lua, Gather.lua, Util.lua money formatting).
 
 Run: python3 tests/run.py   (needs `pip install lupa`)
 Uses the real Gnomish Universal Remote tree and the user's Auctionator prices from 2026-11-26.
@@ -14,7 +14,7 @@ lua = LuaRuntime(unpack_returned_tuples=True)
 # Load a file the way WoW does: (addonName, ns) as varargs.
 lua.execute("NS = {}")
 loader = lua.eval("function(src, name) local f = assert(load(src, name)); return f('Subassembly', NS) end")
-for name in ("Planner.lua",):
+for name in ("Planner.lua", "Gather.lua"):
     loader((ROOT / name).read_text(), "@" + name)
 
 # --- fixture: recipes (from SkillUpForever data, matches the in-game scan) and prices ---------
@@ -325,6 +325,63 @@ check("existing plan with 20 left: raised by 8", lua.eval("r5.add") == 8, lua.ev
 check("existing plan already covers it: not raised", lua.eval("r6.add") == 0)
 check("over target: nothing", lua.eval("r7.short") == 0 and lua.eval("r7.add") == 0)
 check("full amount 40 at 1.5 = 27 crafts", lua.eval("r8.crafts") == 27)
+
+print("Gather: taking materials in craft order while they fit")
+lua.execute(r"""
+STONE, ORE, BAR, PART, SPANNER, ALTCLOTH = 7912, 2776, 3577, 4400, 6219, 2592
+function gather(t)
+  t.maxStack = t.maxStack or function(id) return id == SPANNER and 1 or 20 end
+  t.bags, t.stacks = t.bags or {}, t.stacks or {}
+  return NS.Gather.Plan(t)
+end
+SMELT = { name = "Smelt Gold", crafts = 40, perCraft = { [ORE] = 1 } }
+CORE  = { name = "Gold Power Core", crafts = 5, perCraft = { [BAR] = 1, [PART] = 2 } }
+-- everything fits
+g1 = gather({ steps = { SMELT, CORE }, want = { [ORE] = 40, [PART] = 10 }, free = 10 })
+-- room for the smelt's ore (2 slots) but not the core's parts: stop before the core
+g2 = gather({ steps = { SMELT, CORE }, want = { [ORE] = 40, [PART] = 10 }, free = 4 })
+-- 68 blasting powders at 2 stone each from the bank: 3 slots of room = 60 stone = 30 crafts
+g3 = gather({ steps = { { name = "Powder", crafts = 68, perCraft = { [STONE] = 2 } } }, want = { [STONE] = 136 }, free = 5 })
+-- mail attachments are whole: 25 needed from 20s takes two
+g4 = gather({ steps = { { name = "S", crafts = 25, perCraft = { [ORE] = 1 } } }, want = { [ORE] = 40 }, free = 10,
+  chunks = { [ORE] = { 20, 20 } } })
+-- ...and when only one fits, whole crafts that one attachment covers
+g4b = gather({ steps = { { name = "S", crafts = 25, perCraft = { [ORE] = 1 } } }, want = { [ORE] = 40 }, free = 3,
+  chunks = { [ORE] = { 20, 20 } } })
+-- topping up a stack you carry needs no new slot
+g5 = gather({ steps = { { name = "S", crafts = 15, perCraft = { [ORE] = 1 } } }, want = { [ORE] = 10 }, free = 2,
+  bags = { [ORE] = 5 }, stacks = { [ORE] = 1 } })
+-- the reserve: 2 free slots take nothing new
+g6 = gather({ steps = { SMELT }, want = { [ORE] = 40 }, free = 2 })
+-- bags already cover the first step: on to the next
+g7 = gather({ steps = { { name = "S", crafts = 10, perCraft = { [ORE] = 1 } }, CORE }, want = { [PART] = 10 }, free = 3,
+  bags = { [ORE] = 10 }, stacks = { [ORE] = 1 } })
+-- two steps share an item: the second only gets what the first leaves
+g8 = gather({ steps = { { name = "A", crafts = 10, perCraft = { [ORE] = 1 } }, { name = "B", crafts = 10, perCraft = { [ORE] = 1 } } },
+  want = { [ORE] = 15 }, free = 10, bags = { [ORE] = 5 }, stacks = { [ORE] = 1 } })
+-- a tool, once
+g9 = gather({ steps = { { name = "T", crafts = 3, perCraft = {}, fixed = { [SPANNER] = 1 } } }, want = { [SPANNER] = 1 }, free = 3 })
+-- materials for alts come after your own steps, while they fit
+g10 = gather({ steps = { SMELT }, want = { [ORE] = 40, [ALTCLOTH] = 30 }, free = 5 })
+""")
+g = lambda name, expr: lua.eval(name + "." + expr)
+check("everything fits: all taken", g("g1", "take[ORE]") == 40 and g("g1", "take[PART]") == 10 and not g("g1", "left"))
+check("everything fits: 2 steps covered", g("g1", "steps") == 2)
+check("deepest step's ore first", g("g2", "take[ORE]") == 40, g("g2", "take[ORE]"))
+check("core's parts wait in the source", g("g2", "take[PART]") is None and g("g2", "left"))
+check("stopped at the core", g("g2", "stoppedAt") == "Gold Power Core", g("g2", "stoppedAt"))
+check("whole crafts that fit: 60 stone for 30 powders", g("g3", "take[STONE]") == 60 and g("g3", "partial") == "Powder", g("g3", "take[STONE]"))
+check("whole attachments: 25 needed takes 40", g("g4", "take[ORE]") == 40, g("g4", "take[ORE]"))
+check("one attachment's room takes one", g("g4b", "take[ORE]") == 20 and g("g4b", "partial") == "S", g("g4b", "take[ORE]"))
+check("topping up a stack needs no slot", g("g5", "take[ORE]") == 10, g("g5", "take[ORE]"))
+check("reserve: 2 free slots take nothing", lua.eval("next(g6.take)") is None and g("g6", "left"))
+check("bags cover a step: next step's parts taken", g("g7", "take[PART]") == 10 and g("g7", "take[ORE]") is None)
+check("shared item: 15 more for 20 needed with 5 held", g("g8", "take[ORE]") == 15, g("g8", "take[ORE]"))
+check("a tool is taken once", g("g9", "take[SPANNER]") == 1)
+check("alt materials after your steps, while they fit", g("g10", "take[ORE]") == 40 and g("g10", "take[ALTCLOTH]") == 20 and g("g10", "left"),
+  (g("g10", "take[ORE]"), g("g10", "take[ALTCLOTH]")))
+check("stop note names where it stopped", "from Gold Power Core on" in lua.eval('NS.Gather.StopNote(g2, "in the mail")'))
+check("no note when nothing's left", lua.eval('NS.Gather.StopNote(g1, "in the mail")') is None)
 
 print()
 if failures:

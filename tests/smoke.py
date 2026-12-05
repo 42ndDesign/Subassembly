@@ -141,6 +141,8 @@ ITEMS = { [2840]="Copper Bar", [3576]="Tin Bar", [2841]="Bronze Bar", [4375]="Wh
 C_Item = {
   GetItemInfo = function(id) local n = ITEMS[id]; if n then return n, "|Hitem:"..id.."|h["..n.."]|h", 1,1,1,"","",1,"",1, 5 end end,
   GetItemIconByID = function() return 134400 end,
+  -- Forever's takes an ItemLocation, not an ID
+  GetItemMaxStackSize = function(loc) if type(loc) ~= "table" then error("Usage: local stackSize = C_Item.GetItemMaxStackSize(itemLocation)") end return 20 end,
   RequestLoadItemDataByID = function() end,
 }
 
@@ -525,6 +527,18 @@ check("card offers Take from mail", L("NS.NextCard().action and NS.NextCard().ac
 L("function() NS.TakeFromMail(false); FlushTimers() end")()
 check("took the planned attachment", L("BAGS[0][1] and BAGS[0][1][1] == 814 and BAGS[0][1][2] == 1"))
 check("left the unplanned item and the COD letter", L("#INBOX == 2 and INBOX[1].items[1][1] == 9999 and INBOX[2].cod == 500"))
+L("""function()
+  SAVEDBAG = BAGS[0]
+  BAGS[0] = {}
+  for i = 1, 15 do BAGS[0][i] = { 9999, 1 } end -- one free slot: inside the reserve
+  INBOX = { { cod = 0, items = { {814, 1} } } }
+  FireEvent('MAIL_INBOX_UPDATE'); NS.Recalc()
+  NS.TakeFromMail(false); FlushTimers()
+end""")()
+check("nearly full bags: nothing taken", L("#INBOX == 1 and #INBOX[1].items == 1"))
+check("...and it says why", "nearly full" in list(L("printed").values())[-1], list(L("printed").values())[-1])
+check("card doesn't offer Take from mail", L("NS.NextCard().action == nil or NS.NextCard().action.text ~= 'Take from mail'"), L("NS.NextCard().headline"))
+L("function() BAGS[0] = SAVEDBAG; INBOX = { { cod = 0, items = { {9999, 2} } }, { cod = 500, items = { {814, 3} } } }; FireEvent('MAIL_INBOX_UPDATE') end")()
 
 L("""function()
   C_AuctionHouse = { StartCommoditiesPurchase = function() end, PlaceBid = function() end }
@@ -822,6 +836,24 @@ L("""function()
   FireEvent('AUCTION_HOUSE_SHOW'); FlushTimers(); FireEvent('OWNED_AUCTIONS_UPDATED'); FlushTimers()
 end""")()
 check("owned auctions queried at the AH", (L("QUERIED") or 0) >= 1)
+L("""function()
+  local q = QUERIED
+  FireEvent('AUCTION_HOUSE_AUCTION_CREATED'); FlushTimers()
+  ALONE = QUERIED - q
+  q = QUERIED
+  FireEvent('AUCTION_HOUSE_AUCTION_CREATED')
+  C_AuctionHouse.QueryOwnedAuctions({}) -- another addon asks first
+  FireEvent('OWNED_AUCTIONS_UPDATED'); FlushTimers()
+  SHARED = QUERIED - q
+  q = QUERIED
+  FireEvent('AUCTION_CANCELED')
+  C_AuctionHouse.QueryOwnedAuctions({}) -- another addon asks, but the answer is lost
+  FlushTimers()
+  LOST = QUERIED - q
+end""")()
+check("after a post, alone: asks for the owned list", L("ALONE") == 1, L("ALONE"))
+check("after a post, another addon asked first: no second request", L("SHARED") == 1, L("SHARED"))
+check("another addon's request went unanswered: asks itself", L("LOST") == 2, L("LOST"))
 check("active auctions recorded, sold ones not", L("NS.AuctionCounts()[2841].n") == 4, L("NS.AuctionCounts()[2841] and NS.AuctionCounts()[2841].n"))
 L("function() C_AuctionHouse.PostCommodity({ itemID = 2841 }, 2, 5, 100) end")()
 check("posting adds to it straight away", L("NS.AuctionCounts()[2841].n") == 9, L("NS.AuctionCounts()[2841].n"))

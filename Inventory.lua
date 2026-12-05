@@ -62,6 +62,51 @@ end
 
 function ns.BagCounts() return countBags(ns.InventoryBagIDs()) end
 
+-- Bags for Gather.Plan: counts, slots each item fills, and empty slots.
+function ns.BagSpace()
+  local counts, stacks, free = {}, {}, 0
+  for _, bag in ipairs(ns.InventoryBagIDs()) do
+    for slot = 1, GetContainerNumSlots(bag) or 0 do
+      local info = GetContainerItemInfo and GetContainerItemInfo(bag, slot)
+      local id, count = info and ns.plain(info.itemID), info and ns.plain(info.stackCount)
+      if id and count then
+        counts[id], stacks[id] = (counts[id] or 0) + count, (stacks[id] or 0) + 1
+      elseif not info then
+        free = free + 1
+      end
+    end
+  end
+  return counts, stacks, free
+end
+
+-- How many of an item fit in one bag slot (20 when the client hasn't loaded the item yet).
+function ns.MaxStack(id)
+  -- GetItemInfo's 8th return is the stack size. (C_Item.GetItemMaxStackSize takes an item
+  -- location, not an ID, on Forever.)
+  local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+  local n = info and select(8, info(id))
+  if not n and C_Item and C_Item.GetItemMaxStackSizeByID then n = C_Item.GetItemMaxStackSizeByID(id) end
+  n = ns.plain(n)
+  return (n and n > 0) and n or 20
+end
+
+-- This character's steps as Gather.Plan wants them: reagents per craft, plus tools not carried.
+function ns.GatherSteps(model)
+  local list = {}
+  for _, step in ipairs(model and model.steps or {}) do
+    if step.mine then
+      local per, fixed = {}, {}
+      for _, r in ipairs(step.recipe.reagents or {}) do per[r[1]] = (per[r[1]] or 0) + r[2] end
+      for _, name in ipairs(step.recipe.tools or {}) do
+        local id = ns.ToolItemID and ns.ToolItemID(name)
+        if id and not ns.HasTool(id) then fixed[id] = 1 end
+      end
+      list[#list + 1] = { name = step.recipe.name or "?", crafts = step.crafts, perCraft = per, fixed = fixed }
+    end
+  end
+  return list
+end
+
 -- The bank is only readable while it's open; remember what was in it.
 local bankOpen = false
 local function snapshotBank()

@@ -20,6 +20,7 @@ Libs\LibDBIcon-1.0\lib.xml
 Core.lua
 Util.lua
 Planner.lua
+Gather.lua
 Recipes.lua
 CraftLog.lua
 Prices.lua

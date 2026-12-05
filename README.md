@@ -16,6 +16,7 @@ from, and [docs/SPEC.md](docs/SPEC.md) for the design.
 | `Core.lua` | Namespace, saved variables, events, slash commands, plans |
 | `Util.lua` | Money text, secret-value guards, item names, character keys |
 | `Planner.lua` | **Pure** planning engine: cost tree, choices, allocation, craft order, opportunities |
+| `Gather.lua` | **Pure**: what to take from the mail or bank now, in craft order, while it fits in the bags |
 | `Recipes.lua` | Reads profession windows into the recipe cache; optional SkillUpForever import |
 | `Prices.lua` | Price providers (Auctionator / TSM / Countinghouse), vendor prices, live AH quotes |
 | `Inventory.lua` | Bags, bank, alts (BagBrother / Syndicator) |
