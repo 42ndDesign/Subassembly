@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.8.2
+
+- **Buy instead of mailing from an alt.** In the Shopping tab, each item under "Mail from <alt>" has a **Buy** button: Subassembly leaves that alt's copies alone and puts what's needed on the buy list. It's a one-off: it applies to the current plans (or the selected one) and ends with them, so new plans mail from alts as usual. The bought row has a **Mail** button to undo it. Lists still count the alt's copies as stock.
+
 ## v0.8.1
 
 - **"Last crafted" in item tooltips.** Anything you've crafted shows what each one cost in your last batch (reagents priced when you made them) and the date, next to the other add-ons' last bought and sold lines. Options has a checkbox to turn it off.

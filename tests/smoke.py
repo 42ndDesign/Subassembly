@@ -738,6 +738,30 @@ L("function() NS.settings.useAltRecipes = false; NS.SetPlansShared(false) end")(
 check("sharing off: this character keeps the plans", L("#NS.char.plans") == 4 and L("#NS.db.shared.plans") == 0)
 L("function() NS.char.plans = {}; NS.Recalc() end")()
 
+print("Keep an alt's items: buy instead of mail")
+L("""function()
+  SAVEDALTS, SAVEDBAGS = NS.AltCounts, BAGS[0]
+  NS.AltCounts = function() return { [818] = { { owner = BANKER, n = 5 } } } end
+  NS.settings.useAltInventory = true
+  BAGS[0] = {}; NS.char.plans = {}; NS.AddPlan(7506, 1); NS.Recalc()
+end""")()
+check("the Banker's Tigerseye is mailed here", (L("NS.model.alloc.mail[BANKER] and NS.model.alloc.mail[BANKER][ME][818]") or 0) >= 1
+      and not L("NS.model.alloc.buy[818]"))
+L("function() NS.SelectTab('Shopping'); NS.RefreshWindow() end")()
+L("function() NS.SetKeepOnAlt(BANKER, 818, true); FlushTimers() end")()
+check("Buy: kept on the Banker, bought instead", L("NS.model.alloc.buy[818] ~= nil") and not L("NS.model.alloc.mail[BANKER]")
+      and L("NS.model.keptOnAlt[818][1].owner") == L("BANKER") and L("NS.model.keptOnAlt[818][1].n") == 5)
+L("function() NS.RefreshWindow() end")()
+check("Lists still count it as stock", L("NS.Stock({ [818] = true })[818].alts") == 5)
+L("function() NS.SetKeepOnAlt(BANKER, 818, false); FlushTimers() end")()
+check("Mail: back to mailing it", L("NS.model.alloc.mail[BANKER] ~= nil") and not L("NS.model.alloc.buy[818]") and L("NS.char.plans[1].keepOnAlt") is None)
+L("function() NS.SetKeepOnAlt(BANKER, 818, true); FlushTimers(); NS.char.plans = {}; NS.AddPlan(7506, 1); NS.Recalc() end")()
+check("one-off: a new plan mails it again", L("NS.model.alloc.mail[BANKER] ~= nil") and not L("NS.model.alloc.buy[818]"))
+L("""function()
+  NS.AltCounts, BAGS[0] = SAVEDALTS, SAVEDBAGS
+  NS.settings.useAltInventory = false; NS.char.plans = {}; NS.SelectTab('Tree'); NS.Recalc()
+end""")()
+
 print("Master Chef")
 L("""function()
   -- what the client gave in-game: Legacy config 207797 owns tree 1118; node 110289 at rank 5

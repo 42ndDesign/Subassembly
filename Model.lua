@@ -52,6 +52,7 @@ function ns.Recalc()
   end
 
   local pool = ns.BuildPool(model.wanted)
+  model.keptOnAlt = ns.DropKeptOnAlts(pool)
   -- What you own anywhere: a part that was on Make stays there while you hold its materials.
   -- Rebuild the trees that remember a Make choice, now that holdings are known.
   ctx.held = function(id)
@@ -151,6 +152,49 @@ end
 -- Debounced recalculation. While items are moving (Take from mail, Grab from bank) an item can
 -- be briefly in neither place or both, so recalculation holds until the moves are done.
 local pending, held, dirty = false, 0, false
+-- Alts' items you chose to keep (the Shopping tab's Buy on a mail row) leave the pool, so the
+-- planner buys instead. The choice lives on the plans it was made for (plan.keepOnAlt =
+-- { [charKey] = { [itemID] = true } }), so it ends with them: a new plan mails as usual.
+-- Returns { [itemID] = { {owner=, n=}, ... } } of what was left out.
+function ns.DropKeptOnAlts(pool)
+  local out = {}
+  local function kept(owner, id)
+    for _, plan in ipairs(ns.Plans()) do
+      local k = plan.keepOnAlt and plan.keepOnAlt[owner]
+      if k and k[id] then return true end
+    end
+  end
+  for id, p in pairs(pool) do
+    for i = #(p.alts or {}), 1, -1 do
+      local a = p.alts[i]
+      if kept(a.owner, id) then
+        table.remove(p.alts, i)
+        out[id] = out[id] or {}
+        table.insert(out[id], { owner = a.owner, n = a.n or 0 })
+      end
+    end
+  end
+  return out
+end
+
+-- on: for the current plans (the selected one, or all), buy itemID rather than mail it from
+-- `owner`. off: mail it again, for every plan.
+function ns.SetKeepOnAlt(owner, itemID, on)
+  local scope = ns.Scope()
+  for _, plan in ipairs(ns.Plans()) do
+    if on and (scope == nil or plan.id == scope) then
+      plan.keepOnAlt = plan.keepOnAlt or {}
+      plan.keepOnAlt[owner] = plan.keepOnAlt[owner] or {}
+      plan.keepOnAlt[owner][itemID] = true
+    elseif not on and plan.keepOnAlt and plan.keepOnAlt[owner] then
+      plan.keepOnAlt[owner][itemID] = nil
+      if not next(plan.keepOnAlt[owner]) then plan.keepOnAlt[owner] = nil end
+      if not next(plan.keepOnAlt) then plan.keepOnAlt = nil end
+    end
+  end
+  ns.Invalidate()
+end
+
 function ns.HoldRecalc(on)
   held = math.max(0, held + (on and 1 or -1))
   if held == 0 and dirty then

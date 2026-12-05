@@ -27,6 +27,10 @@ function ns.BuildShoppingPage(page, width)
     row.src = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.src:SetPoint("RIGHT", 0, 0); row.src:SetWidth(64)
     row.total = W.Text(row, nil, "RIGHT"); row.total:SetPoint("RIGHT", row.src, "LEFT", -4, 0); row.total:SetWidth(78)
     row.qty = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.qty:SetPoint("RIGHT", row.total, "LEFT", -4, 0); row.qty:SetWidth(32)
+    -- Buy on an alt's mail row (keep it there, buy instead); Mail on a row bought that way
+    row.swap = W.FlatButton(row, "", 34, 16, "quiet")
+    row.swap:SetPoint("RIGHT", row.qty, "LEFT", -2, 0)
+    row.swap:SetScript("OnLeave", GameTooltip_Hide)
     row.name = W.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
     row.name:SetPoint("RIGHT", row.qty, "LEFT", -4, 0)
@@ -35,6 +39,36 @@ function ns.BuildShoppingPage(page, width)
     local isSection = item.section ~= nil
     row.section:SetShown(isSection)
     for _, k in ipairs({ "icon", "name", "qty", "total", "src" }) do row[k]:SetShown(not isSection) end
+    local me = ns.CharKey()
+    local kept = item.kind == "buy" and ns.model and ns.model.keptOnAlt and ns.model.keptOnAlt[item.itemID]
+    local swap = not isSection and ((item.kind == "mail" and item.from ~= me) and "Buy" or (kept and "Mail")) or nil
+    row.swap:SetShown(swap ~= nil)
+    row.name:SetPoint("RIGHT", swap and row.swap or row.qty, "LEFT", -4, 0)
+    if swap == "Buy" then
+      row.swap:SetText("Buy")
+      row.swap:SetScript("OnClick", function() ns.SetKeepOnAlt(item.from, item.itemID, true) end)
+      row.swap:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Buy instead", 1, 1, 1)
+        GameTooltip:AddLine(("Leave %s's %s where they are and buy what's needed instead. Just for the "
+          .. "current plans: once they're done, new plans mail it as usual. Mail on the bought row undoes it.")
+          :format(ns.CharName(item.from), ns.ItemName(item.itemID)), nil, nil, nil, true)
+        GameTooltip:Show()
+      end)
+    elseif swap == "Mail" then
+      local who = {}
+      for _, a in ipairs(kept) do who[#who + 1] = ns.CharName(a.owner) end
+      row.swap:SetText("Mail")
+      row.swap:SetScript("OnClick", function()
+        for _, a in ipairs(kept) do ns.SetKeepOnAlt(a.owner, item.itemID, false) end
+      end)
+      row.swap:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText("Mail instead", 1, 1, 1)
+        GameTooltip:AddLine(("Use what %s holds again: mail it rather than buy it."):format(table.concat(who, ", ")), nil, nil, nil, true)
+        GameTooltip:Show()
+      end)
+    end
     if isSection then
       row.section:SetText(item.section)
       row:SetScript("OnEnter", nil)
@@ -80,6 +114,12 @@ function ns.BuildShoppingPage(page, width)
       src = (src or "") .. " |cff88bbff· tool|r"
     end
     if item.kind == "incoming" then lines = { "Bought or mailed to you; no mailbox has shown it yet." } end
+    if kept then
+      lines = lines or {}
+      for _, a in ipairs(kept) do
+        table.insert(lines, ("Buying instead of mailing %d from %s (Mail to undo)."):format(a.n, ns.CharName(a.owner)))
+      end
+    end
     row:SetScript("OnEnter", function(self) W.ItemTooltip(self, item.itemID, lines) end)
   end)
   list:SetPoint("TOPLEFT", 0, -26)

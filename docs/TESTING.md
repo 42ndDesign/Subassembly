@@ -31,6 +31,7 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] Buy a planned reagent at the AH (through Auctionator). The Shopping view moves it to **Your mailbox** as *on the way*, and it leaves the buy list.
 - [ ] Open a mailbox: the panel opens beside it, the item shows as *mailbox*, and **Take from mail** takes only planned items. A COD letter and other mail stay put.
 - [ ] Mail a planned reagent from an alt to this character; log in here: it shows as *on the way* before you visit a mailbox.
+- [ ] With alt inventory on, an item under **Mail from <alt>** has a **Buy** button: click it and the item moves to the Auction House (or Vendor) section with a **Mail** button; `/reload` keeps it; **Mail** puts it back under Mail from <alt>. Finish or clear those plans, then plan something that uses the item again: it's mailed from the alt as usual.
 - [ ] Options: turn on "Take planned materials from the mail automatically" and "…from the bank automatically"; opening the mailbox / bank takes them without a click.
 
 ## 4. Crafting (the important unknowns)
