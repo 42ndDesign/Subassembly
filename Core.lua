@@ -26,7 +26,7 @@ local DEFAULTS = {
     minimapButton = true,    -- show the minimap button (LibDBIcon)
     autoClearFinished = false, -- remove a plan as soon as its last item is made
     opportunitySort = "margin", -- Opportunities order: "margin" or "profit" (per craft)
-    opportunityHidePlanned = false, -- Opportunities leaves out items that already have a plan
+    opportunityShowPlanned = false, -- Opportunities lists items that already have a plan too
     tooltipLastCrafted = true, -- item tooltips show what the last batch you crafted cost each
   },
   recipes = {},      -- [recipeID] = { name, output, yield, reagents={{id,qty}}, prof, profName, icon, src, seen }
@@ -96,6 +96,7 @@ ns.On("ADDON_LOADED", function(name)
   SubassemblyDB = SubassemblyDB or {}
   SubassemblyCharDB = SubassemblyCharDB or {}
   merge(SubassemblyDB, DEFAULTS)
+  if SubassemblyDB.settings then SubassemblyDB.settings.opportunityHidePlanned = nil end -- v0.9.0's, off by default
   merge(SubassemblyCharDB, CHAR_DEFAULTS)
   ns.db, ns.char = SubassemblyDB, SubassemblyCharDB
   ns.settings = ns.db.settings

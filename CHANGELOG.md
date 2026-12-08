@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.9.1
+
+- **Hide planned is on by default**, for everyone, including if you've run v0.9.0. Untick it on Opportunities to list planned items again; that's remembered. The checkbox also sits further from the window's edge.
+
 ## v0.9.0
 
 - **Change a plan's quantity in the Tree.** Each plan's top row in the Tree has a quantity box with **-** and **+** where the parts have Buy | Make, so with All plans selected you can change any plan without picking it first. It counts whole crafts; the mouse wheel steps it too, and Shift steps 10 crafts at a time. The quantity box and - / + in the header are gone, and the plan picker uses the full width.

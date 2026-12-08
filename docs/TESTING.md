@@ -17,7 +17,7 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] Hover rows: buy, make and saving numbers make sense against Auctionator.
 - [ ] Click **Make** on Copper Bar → **Buy***. Root cost goes up by the saving shown. **Reset choices** (in the plan menu under the plan's name) undoes it.
 - [ ] The Opportunities view lists your Engineering recipes, sorted by profit.
-- [ ] Tick **Hide planned** on Opportunities: items with a plan disappear; untick and they're back. `/reload` keeps the choice.
+- [ ] **Hide planned** on Opportunities is ticked from the start (also after v0.9.0), with a margin between its label and the window's edge: items with a plan aren't listed. Untick and they're back; `/reload` keeps the choice.
 - [ ] With All plans and two plans: each plan's top row in the Tree has **-** [n] **+**. **+** and **-** change that plan only (Shift: 10 crafts), typing a number applies after a moment, Escape puts it back. Nothing overlaps the name or the profit.
 
 ## 3. Shopping

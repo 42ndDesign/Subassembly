@@ -1007,18 +1007,19 @@ L("function() NS.settings.opportunitySort = 'margin' end")()
 print("Opportunities: hide planned")
 def opp_has(item):
     return L(f"(function() for _, r in ipairs(OPPLIST.data) do if r.itemID == {item} then return true end end return false end)()")
+check("hides planned items by default", L("NS.settings.opportunityShowPlanned") is False, L("NS.settings.opportunityShowPlanned"))
 L("""function()
   NS.char.plans = {}; NS.SelectPlan(nil)
-  NS.settings.opportunityHidePlanned = false
+  NS.settings.opportunityShowPlanned = true
   NS.RefreshWindow()
   HIDEITEM = OPPLIST.data[1].itemID
   NS.AddPlan(HIDEITEM, 1); NS.Recalc(); NS.SelectTab('Opportunities'); NS.RefreshWindow()
 end""")()
 item = L("HIDEITEM")
 check("off: a planned item is still listed", opp_has(item))
-L("function() NS.settings.opportunityHidePlanned = true; NS.RefreshWindow() end")()
+L("function() NS.settings.opportunityShowPlanned = false; NS.RefreshWindow() end")()
 check("on: the planned item is hidden", not opp_has(item))
-L("function() NS.settings.opportunityHidePlanned = false; NS.RefreshWindow() end")()
+L("function() NS.settings.opportunityShowPlanned = true; NS.RefreshWindow() end")()
 check("off again: it's back", opp_has(item))
 L("function() NS.char.plans = {}; NS.Recalc() end")()
 

@@ -263,10 +263,11 @@ function ns.BuildOpportunitiesPage(page, width)
   -- second row: the count line, Read (when a profession isn't read), Hide planned
   local hidePlanned = W.Check(page, "Hide planned", "Leave out items you already have a plan for (any plan, finished ones too until you clear them).")
   hidePlanned:SetSize(20, 20)
-  hidePlanned:SetPoint("TOPRIGHT", -72, -24) -- room for its label on the right
+  -- the label hangs off the box's right: leave room for it and a margin before the edge
+  hidePlanned:SetPoint("TOPRIGHT", -((hidePlanned.label:GetStringWidth() or 70) + 2 + 12), -24)
   local info = W.Text(page, "GameFontDisableSmall")
   info:SetPoint("TOPLEFT", 4, -28)
-  info:SetWidth(width - 8 - 130)
+  info:SetWidth(width - 8 - 172) -- clear of Read and Hide planned
   local read = W.FlatButton(page, "Read", 46, 16, "quiet")
   read:SetPoint("RIGHT", hidePlanned, "LEFT", -6, 0)
   read:SetScript("OnClick", function() ns.ReadProfessions() end)
@@ -323,10 +324,10 @@ function ns.BuildOpportunitiesPage(page, width)
   local function apply()
     local text = (filter:GetText() or ""):lower()
     local planned = {}
-    if ns.settings.opportunityHidePlanned then
+    if not ns.settings.opportunityShowPlanned then
       for _, p in ipairs(ns.Plans()) do planned[p.itemID] = true end
     end
-    hidePlanned:SetChecked(ns.settings.opportunityHidePlanned and true or false)
+    hidePlanned:SetChecked(not ns.settings.opportunityShowPlanned)
     local data = {}
     for _, r in ipairs(rows) do
       if (showAll:GetChecked() or r.profit) and not planned[r.itemID] then
@@ -357,7 +358,7 @@ function ns.BuildOpportunitiesPage(page, width)
   filter:SetScript("OnTextChanged", function(self) fl:SetShown(self:GetText() == ""); apply() end)
   showAll:SetScript("OnClick", apply)
   hidePlanned:SetScript("OnClick", function(self)
-    ns.settings.opportunityHidePlanned = self:GetChecked() and true or false
+    ns.settings.opportunityShowPlanned = not self:GetChecked()
     apply()
   end)
   sortMargin:SetScript("OnClick", function() ns.settings.opportunitySort = "margin"; apply() end)
