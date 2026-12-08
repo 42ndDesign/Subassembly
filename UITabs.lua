@@ -260,11 +260,15 @@ function ns.BuildOpportunitiesPage(page, width)
   sortLabel:SetText("Sort")
   W.Tip(sortMargin, "Sort by margin", "Highest profit relative to the parts' cost first.")
   W.Tip(sortProfit, "Sort by profit", "Highest profit per craft first.")
+  -- second row: the count line, Read (when a profession isn't read), Hide planned
+  local hidePlanned = W.Check(page, "Hide planned", "Leave out items you already have a plan for (any plan, finished ones too until you clear them).")
+  hidePlanned:SetSize(20, 20)
+  hidePlanned:SetPoint("TOPRIGHT", -72, -24) -- room for its label on the right
   local info = W.Text(page, "GameFontDisableSmall")
   info:SetPoint("TOPLEFT", 4, -28)
-  info:SetWidth(width - 8)
+  info:SetWidth(width - 8 - 130)
   local read = W.FlatButton(page, "Read", 46, 16, "quiet")
-  read:SetPoint("TOPRIGHT", 0, -26)
+  read:SetPoint("RIGHT", hidePlanned, "LEFT", -6, 0)
   read:SetScript("OnClick", function() ns.ReadProfessions() end)
   W.Tip(read, "Read professions", "Opens each profession Subassembly hasn't seen yet, reads its recipes and closes it again.")
 
@@ -318,9 +322,14 @@ function ns.BuildOpportunitiesPage(page, width)
 
   local function apply()
     local text = (filter:GetText() or ""):lower()
+    local planned = {}
+    if ns.settings.opportunityHidePlanned then
+      for _, p in ipairs(ns.Plans()) do planned[p.itemID] = true end
+    end
+    hidePlanned:SetChecked(ns.settings.opportunityHidePlanned and true or false)
     local data = {}
     for _, r in ipairs(rows) do
-      if (showAll:GetChecked() or r.profit) then
+      if (showAll:GetChecked() or r.profit) and not planned[r.itemID] then
         local name = (ns.ItemName(r.itemID) or ""):lower()
         if text == "" or name:find(text, 1, true) or (r.recipe.prof or ""):lower():find(text, 1, true) then
           data[#data + 1] = r
@@ -347,6 +356,10 @@ function ns.BuildOpportunitiesPage(page, width)
   end
   filter:SetScript("OnTextChanged", function(self) fl:SetShown(self:GetText() == ""); apply() end)
   showAll:SetScript("OnClick", apply)
+  hidePlanned:SetScript("OnClick", function(self)
+    ns.settings.opportunityHidePlanned = self:GetChecked() and true or false
+    apply()
+  end)
   sortMargin:SetScript("OnClick", function() ns.settings.opportunitySort = "margin"; apply() end)
   sortProfit:SetScript("OnClick", function() ns.settings.opportunitySort = "profit"; apply() end)
 

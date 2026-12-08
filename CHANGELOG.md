@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Hide planned opportunities.** The Opportunities tab has a **Hide planned** checkbox: items you already have a plan for (any plan, including finished ones you haven't cleared) drop out of the list. It's remembered.
+
 ## v0.8.3
 
 - **Taking materials no longer fills your bags with half of everything.** Take from mail and Grab from bank now take materials in craft order, one step's full set at a time, and stop while 2 bag slots are still free so the crafts have somewhere to put what they make. If a step's set doesn't all fit, they take as many whole crafts' worth as fit. Before, they took whatever came first in the mailbox or bank until the bags were full, which could leave no step with everything it needs and no room to craft. When some is left behind, the chat line says from which step on; craft, then take more. Mail attachments are taken whole, so a step may get a little more than it needs.
