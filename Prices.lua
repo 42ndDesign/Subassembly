@@ -160,7 +160,7 @@ local function finish(itemID, listings)
   end
   current, busy = nil, false
   ns.Fire("SUB_QUOTE_UPDATED", itemID)
-  C_Timer.After(0.2, ns.ProcessQuoteQueue)
+  ns.ProcessQuoteQueue()
 end
 
 function ns.ProcessQuoteQueue()
@@ -176,6 +176,9 @@ function ns.ProcessQuoteQueue()
     wipe(queue); busy = false; ns.quoting = false
     return
   end
+  -- the next search goes out the moment the throttle frees (AUCTION_HOUSE_THROTTLED_SYSTEM_READY,
+  -- below), in the same frame: a gap between searches flickers every Post button that follows
+  -- the throttle (Blizzard's, Auctionator's, FirstListing's). The timer is a fallback.
   if api.IsThrottledMessageSystemReady and not api.IsThrottledMessageSystemReady() then
     C_Timer.After(0.5, ns.ProcessQuoteQueue)
     return
@@ -246,6 +249,7 @@ function ns.QuoteItems(items)
   return true
 end
 
+ns.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function() if not busy and #queue > 0 then ns.ProcessQuoteQueue() end end)
 ns.On("AUCTION_HOUSE_CLOSED", function() wipe(queue); busy, current, ns.quoting = false, nil, false end)
 
 -- ---------------------------------------------------------------------------------------------

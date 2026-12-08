@@ -27,6 +27,7 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] At the bank: the Next card says **Grab from bank**; it moves the listed stacks into your bags.
 - [ ] With FirstListing (or another add-on that reads your auctions) on: post an auction. Subassembly doesn't ask for your auctions again when the other add-on already has, and Lists still show the new auction as on the AH.
 - [ ] At the AH: the list gets quoted on open (chat says "live quotes updated"); rows show *live quote*.
+- [ ] While the quotes run (several items on the list), Post buttons (Blizzard's sell tab, Auctionator, FirstListing) stay greyed (at most a rare one-frame blink in Auctionator's); they come back once chat says "live quotes updated".
 - [ ] At the AH the Next card says **Search in Auctionator**: a "Subassembly" list appears in Auctionator's Shopping tab with quantities.
 - [ ] At a trade-goods vendor: the Next card's **Buy from vendor** buys the planned Flasks of Oil (if the vendor sells them),
       in whole bundles. Then buy something by hand from the same vendor: does it still work?

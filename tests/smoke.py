@@ -490,6 +490,37 @@ check("quote walks listings: 3 tigerseye = (200+400+400)/3", s == "quote" and ab
 u, s = L("NS.BuyUnit(818, 10)")
 check("quote too thin for 10 falls back to scan", s == "AH" and u == 250, (u, s))
 
+print("Live quotes: no gap between searches")
+L("""function()
+  AuctionHouseFrame = CreateFrame('Frame', 'AuctionHouseFrame')
+  Enum.AuctionHouseSortOrder = Enum.AuctionHouseSortOrder or { Price = 0 }
+  READY, SENT = true, {}
+  C_AuctionHouse = {
+    IsThrottledMessageSystemReady = function() return READY end,
+    MakeItemKey = function(id) return { itemID = id } end,
+    SendSearchQuery = function(key) READY = false; SENT[#SENT + 1] = key.itemID end,
+    GetNumCommoditySearchResults = function() return 1 end,
+    GetCommoditySearchResultInfo = function() return { unitPrice = 100, quantity = 50 } end,
+    HasFullCommoditySearchResults = function() return true end,
+  }
+  NS.QuoteItems({ { itemID = 2770, qty = 5 }, { itemID = 2771, qty = 5 } })
+  FIRST = #SENT
+  -- the answer arrives before the throttle frees, then the throttle frees: no timer runs between
+  FireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 2770)
+  BEFORE_READY = #SENT
+  READY = true; FireEvent('AUCTION_HOUSE_THROTTLED_SYSTEM_READY')
+  AT_READY = #SENT
+  -- here the throttle is already free when the answer comes: next search in the same event
+  FireEvent('COMMODITY_SEARCH_RESULTS_UPDATED', 2771)
+  READY = true
+  FlushTimers()
+end""")()
+check("first search goes out at once", L("FIRST") == 1, L("FIRST"))
+check("throttle busy after the answer: waits", L("BEFORE_READY") == 1, L("BEFORE_READY"))
+check("throttle frees: next search in the same event, no timer", L("AT_READY") == 2, L("AT_READY"))
+check("run finishes", L("NS.quoting") is False and L("NS.QuoteAvailable(2771)") == 50)
+L("function() AuctionHouseFrame:Hide(); AuctionHouseFrame = nil; C_AuctionHouse = nil end")()
+
 print("Vendor bundles")
 L("""function()
   bought = {}
