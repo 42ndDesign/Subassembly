@@ -337,7 +337,7 @@ local function refreshCard()
 end
 
 -- ---------------------------------------------------------------------------------------------
--- Header: plan picker, quantity, tiles
+-- Header: plan picker, tiles
 -- ---------------------------------------------------------------------------------------------
 local function refreshHeader()
   local m = ns.model
@@ -347,7 +347,6 @@ local function refreshHeader()
     sel.icon:SetTexture(134400) -- question mark
     sel.name:SetText("No plans yet")
     sel.sub:SetText("Add one from a profession window")
-    frame.qty:SetText(""); frame.qty:Hide(); frame.qtyX:Hide()
     for _, t in ipairs(tiles) do t.value:SetText("|cff888888-|r"); if t.sub then t.sub:SetText("") end end
     return
   end
@@ -367,14 +366,11 @@ local function refreshHeader()
     sel.icon:SetTexture(ns.ItemIcon(plan.itemID))
     sel.name:SetText(ns.ItemName(plan.itemID))
     sel.sub:SetText(("%d of %d made · this plan only"):format(plan.made or 0, plan.qty))
-    frame.qty:Show(); frame.qtyX:Show()
-    if not frame.qty:HasFocus() then frame.qty:SetText(plan.qty) end
   else
     sel.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
     sel.name:SetText("All plans")
     local done = #m.plans - open
     sel.sub:SetText(plural(#m.plans, "plan") .. (done > 0 and (" · " .. done .. " finished") or ""))
-    frame.qty:Hide(); frame.qtyX:Hide()
   end
   if open == 0 then
     for _, t in ipairs(tiles) do t.value:SetText("|cff888888-|r") end
@@ -547,6 +543,74 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Build
 -- ---------------------------------------------------------------------------------------------
+-- A plan's quantity box with - / + beside it, on each plan's top row in the Tree. Applies by
+-- itself: a moment after typing, on clicking away or Enter; Escape puts it back. Counts whole
+-- crafts: an item made 200 at a time rounds up to a multiple of 200. The buttons and the mouse
+-- wheel step it a craft at a time (Shift: 10 crafts). getEntry() gives the plan's model entry
+-- at the moment of use. Returns minus, box, plus; place them.
+local function qtyStepper(parent, getEntry)
+  local minus = W.FlatButton(parent, "-", 16, 16, "quiet")
+  local qty = W.EditBox(parent, 30, true)
+  qty:SetHeight(16)
+  qty:SetJustifyH("CENTER")
+  local plus = W.FlatButton(parent, "+", 16, 16, "quiet")
+
+  local function apply(n)
+    local e = getEntry()
+    if not e then return end
+    n = tonumber(n)
+    if not n or n < 1 then return end
+    n = ns.Planner.RoundToCrafts(math.floor(n), e.unit)
+    if n ~= e.plan.qty then ns.SetPlanQty(e.plan.id, n) end
+  end
+  local function step(d)
+    local e = getEntry()
+    if not e then return end
+    if IsShiftKeyDown and IsShiftKeyDown() then d = d * 10 end
+    local unit = e.unit or 1
+    local cur = tonumber(qty:GetText()) or e.plan.qty
+    -- off-grid values (from before) step to the neighbouring whole craft
+    local crafts = d > 0 and math.floor(cur / unit) + d or math.ceil(cur / unit) + d
+    local n = math.max(1, crafts) * unit
+    qty:SetText(n)
+    apply(n)
+  end
+  local function revert()
+    local e = getEntry()
+    if e then qty:SetText(e.plan.qty) end -- shows the real value if the entry was invalid
+  end
+  local typed -- token for the pause-after-typing apply
+  qty:SetScript("OnTextChanged", function(self, userInput)
+    if not userInput then return end
+    local t = {}
+    typed = t
+    C_Timer.After(0.8, function() if typed == t then typed = nil; apply(self:GetText()) end end)
+  end)
+  qty:SetScript("OnEditFocusLost", function(self)
+    typed = nil
+    apply(self:GetText())
+    revert()
+  end)
+  qty:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  qty:SetScript("OnEscapePressed", function(self)
+    typed = nil
+    revert()
+    self:ClearFocus()
+  end)
+  qty:EnableMouseWheel(true)
+  qty:SetScript("OnMouseWheel", function(_, delta) step(delta > 0 and 1 or -1) end)
+  minus:SetScript("OnClick", function() step(-1) end)
+  plus:SetScript("OnClick", function() step(1) end)
+  W.Tip(qty, "Quantity", "How many to make, in whole crafts: an item made several at a time rounds up. "
+    .. "Type a number, or use - / + or the mouse wheel (Shift: 10 crafts at a time).")
+  W.Tip(minus, "One craft fewer", "Shift-click: 10 crafts fewer.")
+  W.Tip(plus, "One craft more", "Shift-click: 10 crafts more.")
+  -- the steppers come and go with the box
+  qty:HookScript("OnShow", function() minus:Show(); plus:Show() end)
+  qty:HookScript("OnHide", function() minus:Hide(); plus:Hide() end)
+  return minus, qty, plus
+end
+
 local function build()
   frame = CreateFrame("Frame", "SubassemblyFrame", UIParent, "BasicFrameTemplateWithInset")
   frame:SetSize(WIDTH, HEIGHT)
@@ -568,10 +632,10 @@ local function build()
   end
   title:SetText("Subassembly")
 
-  -- plan picker + quantity
+  -- plan picker
   local sel = CreateFrame("Button", nil, frame, W.BACKDROP_TEMPLATE)
   W.SetBackdrop(sel, W.COLOR.panel, W.COLOR.dimTrim)
-  sel:SetSize(INNER - 104, 40)
+  sel:SetSize(INNER, 40)
   sel:SetPoint("TOPLEFT", PAD, -30)
   local selHl = sel:CreateTexture(nil, "HIGHLIGHT"); selHl:SetAllPoints(); selHl:SetColorTexture(1, 0.85, 0.4, 0.06)
   sel.icon = sel:CreateTexture(nil, "ARTWORK"); sel.icon:SetSize(30, 30); sel.icon:SetPoint("LEFT", 5, 0)
@@ -590,73 +654,6 @@ local function build()
   W.Tip(sel, "Plans", "All plans: the tree shows every plan, and Shopping, the queue and the Next card cover them all. "
     .. "Pick one plan to see and shop for just that one.")
   frame.selector = sel
-
-  -- Quantity: [×][-][ n ][+]. Applies by itself: a moment after typing, on clicking away or
-  -- Enter; Escape puts it back. Counts whole crafts: an item made 200 at a time rounds up to a
-  -- multiple of 200. The buttons and the mouse wheel step it a craft at a time (Shift: 10 crafts).
-  local plus = W.FlatButton(frame, "+", 20, 20, "quiet")
-  plus:SetPoint("RIGHT", frame, "TOPRIGHT", -PAD, -50)
-  local qty = W.EditBox(frame, 36, true)
-  qty:SetPoint("RIGHT", plus, "LEFT", -4, 0)
-  qty:SetJustifyH("CENTER")
-  local minus = W.FlatButton(frame, "-", 20, 20, "quiet")
-  minus:SetPoint("RIGHT", qty, "LEFT", -8, 0)
-  local x = W.Text(frame, "GameFontDisable", "RIGHT")
-  x:SetPoint("RIGHT", minus, "LEFT", -4, 0)
-  x:SetText("×")
-
-  local function apply(n)
-    local e = selectedEntry()
-    if not e then return end
-    n = tonumber(n)
-    if not n or n < 1 then return end
-    n = ns.Planner.RoundToCrafts(math.floor(n), e.unit)
-    if n ~= e.plan.qty then ns.SetPlanQty(e.plan.id, n) end
-  end
-  local function step(d)
-    local e = selectedEntry()
-    if not e then return end
-    if IsShiftKeyDown and IsShiftKeyDown() then d = d * 10 end
-    local unit = e.unit or 1
-    local cur = tonumber(qty:GetText()) or e.plan.qty
-    -- off-grid values (from before) step to the neighbouring whole craft
-    local crafts = d > 0 and math.floor(cur / unit) + d or math.ceil(cur / unit) + d
-    local n = math.max(1, crafts) * unit
-    qty:SetText(n)
-    apply(n)
-  end
-  local typed -- token for the pause-after-typing apply
-  qty:SetScript("OnTextChanged", function(self, userInput)
-    if not userInput then return end
-    local t = {}
-    typed = t
-    C_Timer.After(0.8, function() if typed == t then typed = nil; apply(self:GetText()) end end)
-  end)
-  qty:SetScript("OnEditFocusLost", function(self)
-    typed = nil
-    apply(self:GetText())
-    local e = selectedEntry()
-    if e then self:SetText(e.plan.qty) end -- shows the real value if the entry was invalid
-  end)
-  qty:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  qty:SetScript("OnEscapePressed", function(self)
-    typed = nil
-    local e = selectedEntry()
-    if e then self:SetText(e.plan.qty) end
-    self:ClearFocus()
-  end)
-  qty:EnableMouseWheel(true)
-  qty:SetScript("OnMouseWheel", function(_, delta) step(delta > 0 and 1 or -1) end)
-  minus:SetScript("OnClick", function() step(-1) end)
-  plus:SetScript("OnClick", function() step(1) end)
-  W.Tip(qty, "Quantity", "How many to make, in whole crafts: an item made several at a time rounds up. "
-    .. "Type a number, or use - / + or the mouse wheel (Shift: 10 crafts at a time).")
-  W.Tip(minus, "One craft fewer", "Shift-click: 10 crafts fewer.")
-  W.Tip(plus, "One craft more", "Shift-click: 10 crafts more.")
-  -- the steppers come and go with the box (it's hidden with All plans selected)
-  qty:HookScript("OnShow", function() minus:Show(); plus:Show() end)
-  qty:HookScript("OnHide", function() minus:Hide(); plus:Hide() end)
-  frame.qty, frame.qtyX = qty, x
 
   -- tiles
   frame.tiles = {}
@@ -1058,12 +1055,18 @@ function ns.BuildTreePage(page, width)
     row.buy = W.FlatButton(row, "Buy", 36, 16, "chipOff")
     row.buy:SetPoint("RIGHT", row.make, "LEFT", 1, 0)
     row.need = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.need:SetPoint("RIGHT", row.buy, "LEFT", -6, 0); row.need:SetWidth(30)
+    -- a plan's top row: its quantity in place of Buy | Make
+    row.minus, row.qtyBox, row.plus = qtyStepper(row, function() return row.item and row.item.entry end)
+    row.plus:SetPoint("RIGHT", row.saving, "LEFT", -6, 0)
+    row.qtyBox:SetPoint("RIGHT", row.plus, "LEFT", -2, 0)
+    row.minus:SetPoint("RIGHT", row.qtyBox, "LEFT", -6, 0) -- the box's frame art overhangs on the left
     row.name = W.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
     row.name:SetPoint("RIGHT", row.need, "LEFT", -4, 0)
     row:SetScript("OnLeave", GameTooltip_Hide)
   end, function(row, item)
     local n = item.node
+    row.item = item
     local indent = n.depth * 12
     row.toggle:ClearAllPoints(); row.toggle:SetPoint("LEFT", indent, 0)
     local expandable = (n.choice == "make" or n.isRoot) and #n.children > 0
@@ -1102,8 +1105,11 @@ function ns.BuildTreePage(page, width)
       W.Tip(b, choice == "make" and "Make" or "Buy", tip)
     end
     if n.isRoot then
-      row.buy:Hide(); row.make:Hide()
+      row.buy:Hide(); row.make:Hide(); row.need:Hide()
+      row.qtyBox:Show()
+      if not row.qtyBox:HasFocus() then row.qtyBox:SetText(item.entry.plan.qty) end
     else
+      row.qtyBox:Hide(); row.need:Show()
       row.buy:Show(); row.make:Show()
       seg(row.buy, "buy", n.canBuy)
       seg(row.make, "make", n.canMake)

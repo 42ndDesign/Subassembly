@@ -645,28 +645,60 @@ check("one plan selected: queue covers only it", oneGizmo == 3, oneGizmo)
 check("one plan selected: no remote step", not L("(function() for _, s in ipairs(NS.model.steps) do if s.recipe.output == 7506 then return true end end end)()"))
 check("one plan selected: shopping is smaller", L("NS.model.buyTotal") < allBuy, (L("NS.model.buyTotal"), allBuy))
 check("card says this plan only", "THIS PLAN ONLY" in str(L("SubassemblyFrame.card.label:GetText()")), L("SubassemblyFrame.card.label:GetText()"))
-L("""function()
-  local q = SubassemblyFrame.qty
-  q.HasFocus = function() return true end -- typing: the box has focus
-  q:SetText("5"); q._scripts.OnTextChanged(q, true); FlushTimers()
-  q.HasFocus = nil
-end""")()
-check("typing a quantity applies it after a pause", L("BOLTS.qty") == 5, L("BOLTS.qty"))
-L("function() RunScript_(SubassemblyFrame.qty, 'OnMouseWheel', 1); FlushTimers() end")()
-check("mouse wheel up steps it", L("BOLTS.qty") == 6, L("BOLTS.qty"))
-L("""function()
-  local q = SubassemblyFrame.qty
-  q:SetText("0"); q._scripts.OnEditFocusLost(q); FlushTimers()
-end""")()
-check("an invalid entry reverts on clicking away", L("BOLTS.qty") == 6 and L("SubassemblyFrame.qty:GetText()") == 6, (L("BOLTS.qty"), L("SubassemblyFrame.qty:GetText()")))
-L("""function()
-  local q = SubassemblyFrame.qty
-  q.HasFocus = function() return true end
-  q:SetText("9"); q._scripts.OnTextChanged(q, true); q._scripts.OnEscapePressed(q); q.HasFocus = nil; FlushTimers()
-end""")()
-check("Escape puts it back", L("BOLTS.qty") == 6, L("BOLTS.qty"))
 L("function() NS.RemovePlan(BOLTS.id); NS.Recalc() end")()
 check("removing the selected plan goes back to All", L("NS.Scope()") is None)
+L("function() NS.char.plans = {}; NS.Recalc() end")()
+
+print("Tree: quantity on each plan's top row")
+L("""function()
+  NS.char.plans = {}; NS.SelectPlan(nil)
+  REMOTE = NS.AddPlan(7506, 1); BARS = NS.AddPlan(2841, 4)
+  NS.Recalc(); SubassemblyFrame:Show(); NS.SelectTab("Tree"); NS.RefreshWindow()
+  TREELIST = nil
+  for _, f in ipairs(ALLFRAMES()) do
+    if type(f.data) == "table" and f.data[1] and f.data[1].node and f.data[1].node.isRoot then TREELIST = f end
+  end
+  -- the visible row showing a plan's top row
+  function ROOTROW(plan)
+    for i, row in ipairs(TREELIST.rows) do
+      local item = TREELIST.data[i]
+      if item and item.node.isRoot and item.entry.plan.id == plan.id and row:IsShown() then return row end
+    end
+  end
+end""")()
+check("tree list found", L("TREELIST ~= nil"))
+check("a top row has - / box / +", L("(function() local r = ROOTROW(REMOTE) return r and r.qtyBox:IsShown() and r.minus:IsShown() and r.plus:IsShown() end)()"))
+check("the box shows the plan's quantity", str(L("ROOTROW(BARS).qtyBox:GetText()")) == "4", L("ROOTROW(BARS).qtyBox:GetText()"))
+check("a part's row has no box", L("(function() for i, row in ipairs(TREELIST.rows) do local it = TREELIST.data[i] if it and not it.node.isRoot and row:IsShown() then return not row.qtyBox:IsShown() and row.buy:IsShown() end end end)()"))
+L("function() RunScript_(ROOTROW(REMOTE).plus, 'OnClick'); NS.Recalc(); NS.RefreshWindow() end")()
+check("+ adds a craft to that plan only", L("REMOTE.qty") == 2 and L("BARS.qty") == 4, (L("REMOTE.qty"), L("BARS.qty")))
+L("function() RunScript_(ROOTROW(BARS).plus, 'OnClick'); NS.Recalc(); NS.RefreshWindow() end")()
+check("+ steps a whole craft (bronze: 2 a craft)", L("BARS.qty") == 6, L("BARS.qty"))
+L("function() IsShiftKeyDown = function() return true end; RunScript_(ROOTROW(BARS).plus, 'OnClick'); IsShiftKeyDown = nil; NS.Recalc(); NS.RefreshWindow() end")()
+check("Shift-+ adds 10 crafts", L("BARS.qty") == 26, L("BARS.qty"))
+L("function() RunScript_(ROOTROW(BARS).minus, 'OnClick'); NS.Recalc(); NS.RefreshWindow() end")()
+check("- takes a craft off", L("BARS.qty") == 24, L("BARS.qty"))
+L("""function()
+  local q = ROOTROW(BARS).qtyBox
+  q.HasFocus = function() return true end
+  q:SetText("7"); q._scripts.OnTextChanged(q, true); FlushTimers()
+  q.HasFocus = nil; NS.Recalc(); NS.RefreshWindow()
+end""")()
+check("a typed number rounds up to whole crafts", L("BARS.qty") == 8, L("BARS.qty"))
+L("function() BARS.made = 6; local q = ROOTROW(BARS).qtyBox; q:SetText('2'); q._scripts.OnEditFocusLost(q); NS.Recalc(); NS.RefreshWindow() end")()
+check("can't go below what's made", L("BARS.qty") == 6, L("BARS.qty"))
+L("function() BARS.made = nil; RunScript_(ROOTROW(REMOTE).minus, 'OnClick'); RunScript_(ROOTROW(REMOTE).minus, 'OnClick'); NS.Recalc(); NS.RefreshWindow() end")()
+check("- stops at one craft", L("REMOTE.qty") == 1, L("REMOTE.qty"))
+L("""function()
+  local q = ROOTROW(REMOTE).qtyBox
+  q.HasFocus = function() return true end
+  q:SetText("3"); q._scripts.OnTextChanged(q, true)
+  NS.RefreshWindow() -- a refresh while typing
+  TYPED = q:GetText()
+  q._scripts.OnEscapePressed(q); q.HasFocus = nil; FlushTimers(); NS.Recalc(); NS.RefreshWindow()
+end""")()
+check("a refresh doesn't overwrite what you're typing", str(L("TYPED")) == "3", L("TYPED"))
+check("Escape puts it back", L("REMOTE.qty") == 1 and str(L("ROOTROW(REMOTE).qtyBox:GetText()")) == "1", (L("REMOTE.qty"), L("ROOTROW(REMOTE).qtyBox:GetText()")))
 L("function() NS.char.plans = {}; NS.Recalc() end")()
 
 print("Minimap button")
