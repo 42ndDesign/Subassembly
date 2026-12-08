@@ -831,21 +831,24 @@ L("""function()
     QueryOwnedAuctions = function() QUERIED = (QUERIED or 0) + 1 end,
     GetNumOwnedAuctions = function() return #OWNED end,
     GetOwnedAuctionInfo = function(i) return OWNED[i] end,
-    PostCommodity = function() end, PostItem = function() end,
+    PostCommodity = function() end, PostItem = function() end, CancelAuction = function() end,
   }
   FireEvent('AUCTION_HOUSE_SHOW'); FlushTimers(); FireEvent('OWNED_AUCTIONS_UPDATED'); FlushTimers()
 end""")()
 check("owned auctions queried at the AH", (L("QUERIED") or 0) >= 1)
 L("""function()
   local q = QUERIED
+  C_AuctionHouse.PostCommodity({ itemID = 2841 }, 1, 1, 100)
   FireEvent('AUCTION_HOUSE_AUCTION_CREATED'); FlushTimers()
   ALONE = QUERIED - q
   q = QUERIED
+  C_AuctionHouse.PostCommodity({ itemID = 2841 }, 1, 1, 100)
+  C_AuctionHouse.QueryOwnedAuctions({}) -- another addon asks first, in the same "created" event
   FireEvent('AUCTION_HOUSE_AUCTION_CREATED')
-  C_AuctionHouse.QueryOwnedAuctions({}) -- another addon asks first
   FireEvent('OWNED_AUCTIONS_UPDATED'); FlushTimers()
   SHARED = QUERIED - q
   q = QUERIED
+  C_AuctionHouse.CancelAuction(1)
   FireEvent('AUCTION_CANCELED')
   C_AuctionHouse.QueryOwnedAuctions({}) -- another addon asks, but the answer is lost
   FlushTimers()

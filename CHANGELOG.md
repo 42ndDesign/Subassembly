@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **No duplicate request for your auctions after a post.** Subassembly now sees another add-on's request for your auctions (FirstListing's, say) even when it's made right as the post goes through, and no longer asks a second time. Your auctions now count as out of date from the moment a post or cancel is sent, by any add-on, not from when the Auction House confirms it.
 - **Hide planned opportunities.** The Opportunities tab has a **Hide planned** checkbox: items you already have a plan for (any plan, including finished ones you haven't cleared) drop out of the list. It's remembered.
 
 ## v0.8.3

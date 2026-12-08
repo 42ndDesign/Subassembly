@@ -69,7 +69,9 @@ end
 
 -- Any addon's QueryOwnedAuctions answers everyone (one OWNED_AUCTIONS_UPDATED), so ask only
 -- when nobody has since the list went stale (another addon, e.g. FirstListing, often has).
--- Counted through a hook, not timed: a request and a post can land in the same frame.
+-- Counted through a hook, not timed: a request and a post can land in the same frame. The
+-- list goes stale when a post or cancel is sent (by any addon), not when it completes: the
+-- AH answers in order, and another addon may ask in the same "created" event before we see it.
 local asks, staleAsks, answeredAsks = 0, 0, 0
 local OWNED_WAIT = 5 -- someone else asked: seconds to wait for the answer before asking ourselves
 
@@ -123,6 +125,9 @@ local function hookPosting()
   if C_AuctionHouse.QueryOwnedAuctions then
     hooksecurefunc(C_AuctionHouse, "QueryOwnedAuctions", function() asks = asks + 1 end)
   end
+  for _, name in ipairs({ "PostItem", "PostCommodity", "CancelAuction" }) do
+    if C_AuctionHouse[name] then hooksecurefunc(C_AuctionHouse, name, function() ownedStale() end) end
+  end
 end
 
 ns.On("AUCTION_HOUSE_SHOW", function()
@@ -136,9 +141,8 @@ ns.On("OWNED_AUCTIONS_UPDATED", function()
   answeredAsks = asks
   if ahOpen then readOwnedAuctions() end
 end)
--- a post or cancel: the server's list is the truth once it answers
+-- a post or cancel: the server's list is the truth once it answers (stale since it was sent)
 local function afterChange()
-  ownedStale()
   C_Timer.After(1, function() queryOwned() end)
 end
 ns.On("AUCTION_HOUSE_AUCTION_CREATED", afterChange)
