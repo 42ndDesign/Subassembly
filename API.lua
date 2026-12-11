@@ -64,15 +64,17 @@ local function checkCaller(caller)
   end
 end
 
--- itemID, numeric string, item link or "item:N..." -> positive integer itemID, else nil.
+-- itemID, plain-digit string, item link or "item:N..." -> positive integer itemID, else nil.
+-- Strings go through digit patterns only (no hex, no exponent, so "1e999" cannot become inf);
+-- numbers must be finite integers below 2^31 (this also rejects inf and nan).
 local function toItemID(item)
   local id
   if type(item) == "number" then
     id = item
   elseif type(item) == "string" then
-    id = tonumber(item) or tonumber(item:match("item:(%d+)"))
+    id = tonumber(item:match("^%d+$") or item:match("item:(%d+)"))
   end
-  if not id or id <= 0 or id ~= floor(id) then return nil end
+  if not id or not (id > 0 and id < 2 ^ 31 and id == floor(id)) then return nil end
   return id
 end
 
