@@ -137,8 +137,9 @@ api.GetBreakEven(caller, item, basis) -> nil | copper
 ```
 
 `basis` is required: `"lastCrafted" | "avgCrafted" | "makeNow" | "buyNow"`; anything else is a
-caller error. Returns the listing price whose proceeds after the AH cut cover that basis's
-unrounded `each`: `ceil(each / AH_CUT)` with Prices.lua's cut (exported, so the two can't drift).
+caller error. Returns the lowest listing price whose proceeds after the AH cut
+(`floor(price * AH_CUT)`, Prices.lua's cut, exported so the two can't drift) are at least the
+basis's cost rounded up to whole copper.
 `nil` when that basis has no `each`. The deposit is not included.
 
 ### Craft history
@@ -359,7 +360,7 @@ Tests:
   - several writes in one frame print one line per caller per kind; no-op calls print nothing;
   - each callback fires with the documented arguments; `RECIPES_CHANGED` coalesces;
   - `ns.AvgCrafted` agrees with `ns.CraftHistory`'s `avgEach`;
-  - `GetBreakEven` uses the unrounded cost.
+  - `GetBreakEven` covers the cost rounded up to whole copper.
 - **Contract test** (in `tests/api.py`): a frozen list of v1 function names and each return
   table's field names. Removing or renaming any fails the run.
 - `docs/TESTING.md`: an in-game section with copy-paste `/run` lines for each function.

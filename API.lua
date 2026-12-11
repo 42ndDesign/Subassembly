@@ -153,7 +153,8 @@ end
 
 local BASES = { lastCrafted = true, avgCrafted = true, makeNow = true, buyNow = true }
 
----The listing price whose proceeds after the AH cut cover the chosen cost. Deposit not included.
+---The lowest listing price whose proceeds after the AH cut cover the chosen cost (rounded up to
+---whole copper). Deposit not included.
 ---@param caller string
 ---@param item number|string
 ---@param basis "lastCrafted"|"avgCrafted"|"makeNow"|"buyNow"
@@ -167,7 +168,7 @@ function api.GetBreakEven(caller, item, basis)
   if not ready then return nil end
   local b = rawCosts(id)[basis]
   if not (b and b.each) then return nil end
-  return math.ceil(b.each / ns.AH_CUT - 1e-6)
+  return math.ceil(math.ceil(b.each - 1e-6) / ns.AH_CUT - 1e-6)
 end
 
 ---One item's craft history from the account-wide craft log. nil when never crafted.
