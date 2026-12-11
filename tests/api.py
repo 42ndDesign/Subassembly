@@ -68,6 +68,59 @@ L("function() LS = NS.CreateList('Loud') end")()
 check("CreateList without the flag selects", L("SubassemblyDB.selectedList") == L("LS.id"))
 L("function() NS.DeleteList(LQ.id); NS.DeleteList(LS.id); FlushTimers() end")()
 
+print("Foundation: table, readiness, events")
+early = new_session("loaded")
+E = early.eval
+check("v1 table with MINOR 1", E("Subassembly.API.v1.MINOR") == 1)
+for fn in ("RegisterCallback", "UnregisterCallback", "UnregisterAllCallbacks", "IsReady"):
+    check(f"{fn} is a function", E(f"type(Subassembly.API.v1.{fn})") == "function")
+check("not ready before PLAYER_LOGIN", E("Subassembly.API.v1.IsReady()") is False)
+E("""function()
+  local api = Subassembly.API.v1
+  CONS = {}; READYS = {}; SEEN = {}
+  api.RegisterCallback(CONS, 'READY', function(ev) table.insert(READYS, { ev, api.IsReady() }) end)
+  api.RegisterCallback(CONS, 'PLANS_CHANGED', function(ev) table.insert(SEEN, ev) end)
+  NS.AddPlan(4375, 1)
+end""")()
+check("no events before ready", E("#SEEN") == 0, E("#SEEN"))
+E("function() FireEvent('PLAYER_LOGIN'); FlushTimers() end")()
+check("READY fires once", E("#READYS") == 1, E("#READYS"))
+check("READY handler gets the event name and sees IsReady", E("READYS[1][1]") == "READY" and E("READYS[1][2]") is True)
+
+E("""function()
+  local api = Subassembly.API.v1
+  GOT = {}
+  local function rec(ev, ...) table.insert(GOT, { ev, ... }) end
+  for _, ev in ipairs({ 'PLANS_CHANGED', 'LISTS_CHANGED', 'CRAFT_LOG_UPDATED', 'RECIPES_CHANGED' }) do
+    api.RegisterCallback(GOT, ev, rec)
+  end
+end""")()
+E("function() NS.AddPlan(4375, 1) end")()
+check("PLANS_CHANGED forwarded", E("GOT[#GOT][1]") == "PLANS_CHANGED")
+E("function() NS.CreateList('E', nil, true); FlushTimers() end")()
+check("LISTS_CHANGED forwarded", E("GOT[#GOT][1]") == "LISTS_CHANGED")
+E("function() NS.Fire('SUB_CRAFT_LOGGED', { o = 2841 }) end")()
+check("CRAFT_LOG_UPDATED with the itemID", E("GOT[#GOT][1]") == "CRAFT_LOG_UPDATED" and E("GOT[#GOT][2]") == 2841)
+E("function() NS.Fire('SUB_CRAFT_LOGGED') end")()
+check("CRAFT_LOG_UPDATED nil for many", E("GOT[#GOT][1]") == "CRAFT_LOG_UPDATED" and E("GOT[#GOT][2]") is None)
+E("""function()
+  N0 = #GOT
+  NS.Fire('SUB_RECIPES_CHANGED'); NS.Fire('SUB_RECIPES_CHANGED'); NS.Fire('SUB_SETTINGS_CHANGED')
+  NBEFORE = #GOT
+  FlushTimers()
+end""")()
+check("RECIPES_CHANGED waits for the next frame", E("NBEFORE") == E("N0"))
+recipes_events = E("function() local n = 0 for i = N0 + 1, #GOT do if GOT[i][1] == 'RECIPES_CHANGED' then n = n + 1 end end return n end")()
+check("RECIPES_CHANGED coalesced to one", recipes_events == 1, recipes_events)
+E("""function()
+  local api = Subassembly.API.v1
+  BAD, GOOD = {}, {}; HANDLER_ERRORS = {}; OKRAN = false
+  api.RegisterCallback(BAD, 'LISTS_CHANGED', function() error('boom') end)
+  api.RegisterCallback(GOOD, 'LISTS_CHANGED', function() OKRAN = true end)
+  NS.Fire('SUB_LISTS_CHANGED')
+end""")()
+check("a failing handler doesn't stop the others", E("OKRAN") is True and E("#HANDLER_ERRORS") == 1)
+
 print()
 if failures:
     print(f"{failures} failure(s)")
