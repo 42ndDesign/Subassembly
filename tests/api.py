@@ -308,6 +308,51 @@ end""")()
 check("plan menu row tooltip names who added it", tip is True)
 L("function() NS.ClearAllPlans(); FlushTimers() end")()
 
+# Negative and stale cases for the plan menu, and the Lists view row tooltip.
+CAPTURE = """function()
+  SAVED_AL, SAVED_ADL = GameTooltip.AddLine, GameTooltip.AddDoubleLine
+  TIP = {}
+  GameTooltip.AddLine = function(_, text) table.insert(TIP, tostring(text)) end
+  GameTooltip.AddDoubleLine = function(_, a, b) table.insert(TIP, tostring(a) .. "=" .. tostring(b)) end
+end"""
+RESTORE = "function() GameTooltip.AddLine, GameTooltip.AddDoubleLine = SAVED_AL, SAVED_ADL end"
+HOVER_PLAN_ROWS = """function()
+  TIP = {}
+  for _, f in ipairs(ALLFRAMES()) do
+    if rawget(f, '_addedByPlanRow') then local s = f:GetScript('OnEnter'); if s then s(f) end end
+  end
+  for _, t in ipairs(TIP) do if tostring(t):find('Added by') then return true end end
+  return false
+end"""
+L(CAPTURE)()
+L("function() NS.ClearAllPlans(); NS.AddPlan(2841, 2); NS.Recalc(); NS.ShowWindow(); FlushTimers(); SubassemblyFrame.menu:Refresh() end")()
+check("plan menu has a plan row to hover", L("function() local n = 0; for _, f in ipairs(ALLFRAMES()) do if rawget(f, '_addedByPlanRow') and f:GetScript('OnEnter') then n = n + 1 end end; return n end")() >= 1)
+check("plan without addedBy: menu row tooltip has no Added by line", L(HOVER_PLAN_ROWS)() is False)
+check("All plans row has no OnEnter script", L("SubassemblyFrame.menu.rows[1]:GetScript('OnEnter')") is None)
+L(RESTORE)()
+L("function() NS.ClearAllPlans(); FlushTimers() end")()
+
+L(CAPTURE)()
+L("""function()
+  LT = NS.CreateList('ListTip', nil, true); NS.SetListTarget(LT.id, 4375, 2, 'ListTipper')
+  NS.SelectList(LT.id); NS.ShowWindow(); NS.SelectTab('Lists'); NS.RefreshWindow(); FlushTimers()
+end""")()
+list_tip = L("""function()
+  TIP = {}
+  local hovered = 0
+  for _, f in ipairs(ALLFRAMES()) do
+    local item = rawget(f, 'item')
+    if type(item) == 'table' and item.itemID == 4375 then
+      local s = f:GetScript('OnEnter'); if s then hovered = hovered + 1; s(f) end
+    end
+  end
+  for _, t in ipairs(TIP) do if t == 'Added by ListTipper' then return hovered end end
+  return -hovered
+end""")()
+check("list row tooltip names who added the item", list_tip > 0, list_tip)
+L(RESTORE)()
+L("function() NS.DeleteList(LT.id); FlushTimers() end")()
+
 print()
 if failures:
     print(f"{failures} failure(s)")

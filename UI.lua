@@ -515,7 +515,7 @@ local function buildMenu()
         row.sel:SetShown(plan.id == scope)
         row:SetScript("OnClick", function() menu:Hide(); ns.SelectPlan(plan.id) end)
         row.remove:SetScript("OnClick", function() ns.RemovePlan(plan.id) end)
-        row._addedByPlanRow = true
+        row._addedByPlanRow = true -- marks plan rows for the offline tests
         row:SetScript("OnEnter", function(self)
           W.ItemTooltip(self, plan.itemID, plan.addedBy and { "Added by " .. plan.addedBy } or nil)
         end)
