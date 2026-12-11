@@ -50,12 +50,12 @@ if api then ... end
 
 ### Conventions (every function)
 
-- **Caller name first.** A non-empty string, normally the calling addon's folder name. Used for
+- **Caller name first.** A string of 1 to 64 characters with no `|`, normally the calling addon's folder name. Used for
   `addedBy`, the chat notice and error messages.
 - **Item arguments**: a positive integer itemID; a numeric string (`"12345"`); an item link; or an
   `"item:12345..."` string. All resolve to an itemID. Zero, negative, non-integer, or anything
   else is a caller error.
-- **Caller errors** (wrong types, out-of-range `qty`/`target`, unknown basis, empty list name, a
+- **Caller errors** (wrong types, out-of-range `qty`/`target`, unknown basis, empty list name, a bad caller name, a
   write before ready) raise `error(msg, 2)` so the error points at the caller's line. Messages
   start with `"Subassembly API: "`.
 - **Missing data is not an error.** Reads return `nil`, or a table with `nil` fields.
@@ -228,8 +228,8 @@ api.AddToList(caller, item, target, list) -> listID, target
                                            | nil, "not_craftable" | nil, "no_list"
 ```
 
-- `list`: required. A list ID (number) or a name (non-empty string); nil or empty is a caller
-  error. A number that
+- `list`: required. A list ID (number) or a name (leading and trailing whitespace trimmed; empty
+  after trimming is a caller error, as is nil). The trimmed name is used to match and to create. A number that
   matches no list returns `nil, "no_list"`. A name with no matching list creates a list with that
   name; name matching is exact (case-sensitive), first match wins. Creating a list this way does
   **not** change which list the player has selected (`ns.CreateList` gains a no-select option).
