@@ -59,8 +59,8 @@ ns.On("SUB_SETTINGS_CHANGED", recipesChanged)
 -- Argument checks (each raises at level 3: the API function's caller)
 -- ---------------------------------------------------------------------------------------------
 local function checkCaller(caller)
-  if type(caller) ~= "string" or caller == "" then
-    error(PREFIX .. "the first argument must be your add-on's name (a non-empty string)", 3)
+  if type(caller) ~= "string" or #caller < 1 or #caller > 64 or caller:find("|", 1, true) then
+    error(PREFIX .. "the first argument must be your add-on's name (a string of 1 to 64 characters, no \"|\")", 3)
   end
 end
 
@@ -110,24 +110,36 @@ local function charName(key)
   return n
 end
 
--- Unrounded costs per unit; GetItemCost rounds a copy, GetBreakEven uses these.
-local function rawCosts(id)
-  local c = { itemID = id }
+-- Unrounded costs per unit, one small function per basis so GetBreakEven pays only for the
+-- basis it was asked for. GetItemCost rounds a copy of all five. makeNow walks the recipe tree,
+-- so it is the heaviest.
+local function lastCrafted(id)
   local each, t, how = ns.LastCrafted(id)
-  if t then c.lastCrafted = { each = each, time = t, how = each and how or nil } end
-  local avg, window = ns.AvgCrafted(id)
-  if avg then c.avgCrafted = { each = avg, window = window } end
-  local make, recipeID = ns.Planner.MakeCost(ns.PlannerContext(), id)
-  if make then c.makeNow = { each = make, recipeID = recipeID } end
-  local buy, bsrc = ns.BuyUnit(id, 1)
-  if buy then c.buyNow = { each = buy, source = bsrc } end
-  local sell, ssrc = ns.SellUnit(id)
-  if sell then c.sellNow = { each = sell, source = ssrc } end
-  return c
+  if t then return { each = each, time = t, how = each and how or nil } end
 end
 
----@class SubassemblyCost
----@field each number|nil copper per unit
+local function avgCrafted(id)
+  local avg, window = ns.AvgCrafted(id)
+  if avg then return { each = avg, window = window } end
+end
+
+local function makeNow(id)
+  local make, recipeID = ns.Planner.MakeCost(ns.PlannerContext(), id)
+  if make then return { each = make, recipeID = recipeID } end
+end
+
+local function buyNow(id)
+  local buy, src = ns.BuyUnit(id, 1)
+  if buy then return { each = buy, source = src } end
+end
+
+local function sellNow(id)
+  local sell, src = ns.SellUnit(id)
+  if sell then return { each = sell, source = src } end
+end
+
+local COST_OF = { lastCrafted = lastCrafted, avgCrafted = avgCrafted, makeNow = makeNow, buyNow = buyNow }
+
 ---@class SubassemblyItemCost
 ---@field itemID number
 ---@field lastCrafted {each: number|nil, time: number, how: "then"|"now"|nil}|nil
@@ -144,14 +156,13 @@ function api.GetItemCost(caller, item)
   checkCaller(caller)
   local id = checkItem(item)
   if not ready then return nil end
-  local c = rawCosts(id)
+  local c = { itemID = id, lastCrafted = lastCrafted(id), avgCrafted = avgCrafted(id), makeNow = makeNow(id),
+    buyNow = buyNow(id), sellNow = sellNow(id) }
   for _, k in ipairs({ "lastCrafted", "avgCrafted", "makeNow", "buyNow", "sellNow" }) do
     if c[k] then c[k].each = round(c[k].each) end
   end
   return c
 end
-
-local BASES = { lastCrafted = true, avgCrafted = true, makeNow = true, buyNow = true }
 
 ---The lowest listing price whose proceeds after the AH cut cover the chosen cost (rounded up to
 ---whole copper). Deposit not included.
@@ -162,11 +173,11 @@ local BASES = { lastCrafted = true, avgCrafted = true, makeNow = true, buyNow = 
 function api.GetBreakEven(caller, item, basis)
   checkCaller(caller)
   local id = checkItem(item)
-  if not BASES[basis] then
+  if not COST_OF[basis] then
     error(PREFIX .. "basis must be \"lastCrafted\", \"avgCrafted\", \"makeNow\" or \"buyNow\" (got " .. tostring(basis) .. ")", 2)
   end
   if not ready then return nil end
-  local b = rawCosts(id)[basis]
+  local b = COST_OF[basis](id)
   if not (b and b.each) then return nil end
   return math.ceil(math.ceil(b.each - 1e-6) / ns.AH_CUT - 1e-6)
 end
@@ -316,16 +327,17 @@ end
 
 local function flush()
   flushQueued = false
+  local p = pending
+  pending = {}
   local callers = {}
-  for caller in pairs(pending) do callers[#callers + 1] = caller end
+  for caller in pairs(p) do callers[#callers + 1] = caller end
   table.sort(callers)
   for _, caller in ipairs(callers) do
     for _, kind in ipairs(KINDS) do
-      local list = pending[caller][kind]
+      local list = p[caller][kind]
       if list then ns.Print(lineFor(caller, kind, list)) end
     end
   end
-  wipe(pending)
 end
 
 local function note(caller, kind, text)
@@ -375,7 +387,7 @@ end
 ---@param caller string
 ---@param item number|string
 ---@param target number|nil 1..100000; nil: a new item gets one craft's worth, an existing one keeps its target
----@param list number|string list id or name
+---@param list number|string list id, or a name (surrounding whitespace is trimmed; empty raises)
 ---@return number|nil listID
 ---@return number|string the item's target, or the reason: "not_craftable" | "no_list"
 function api.AddToList(caller, item, target, list)
@@ -385,6 +397,7 @@ function api.AddToList(caller, item, target, list)
   if target ~= nil and not isWhole(target, MAX_TARGET) then
     error(PREFIX .. "target must be nil or a whole number from 1 to " .. MAX_TARGET .. " (got " .. tostring(target) .. ")", 2)
   end
+  if type(list) == "string" then list = list:match("^%s*(.-)%s*$") end
   local l
   if type(list) == "number" then
     l = ns.GetList(list)

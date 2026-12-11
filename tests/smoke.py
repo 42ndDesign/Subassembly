@@ -4,7 +4,6 @@ Run: python3 tests/smoke.py   (needs `pip install lupa`)
 Not a WoW emulator: frames are permissive stubs. It catches nil calls, typos and broken event
 paths across the modules, and checks the end-to-end numbers for Gnomish Universal Remote.
 """
-import pathlib
 import re
 import sys
 
