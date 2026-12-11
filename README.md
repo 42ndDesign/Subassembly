@@ -7,7 +7,8 @@ shopping list (to Auctionator) and queues the crafts across professions.
 
 See [docs/CURSEFORGE_DESCRIPTION.md](docs/CURSEFORGE_DESCRIPTION.md) for the player-facing
 description, [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the requirements it was built
-from, and [docs/SPEC.md](docs/SPEC.md) for the design.
+from, and [docs/SPEC.md](docs/SPEC.md) for the design, and
+[docs/API.md](docs/API.md) for the public API other add-ons can use.
 
 ## Layout
 
@@ -25,6 +26,7 @@ from, and [docs/SPEC.md](docs/SPEC.md) for the design.
 | `Queue.lua` | Craft Next secure button, profession opening, progress, diagnostics |
 | `Logistics.lua` | Auctionator shopping list, quotes, bank grab, vendor buying |
 | `Lists.lua` | Lists with target stock, own-auction tracking, Restock |
+| `API.lua` | Public API for other add-ons (`Subassembly.API.v1`), see docs/API.md |
 | `CraftLog.lua` | Log of every craft (with reagent prices then) and the history queries |
 | `CraftLogUI.lua` | The Craft Log window: crafted items, cost each over time, batches |
 | `UI*.lua`, `Options.lua` | Docked panel (plan picker, Next card, Tree/Shopping/Queue/Opportunities views), options panel |
