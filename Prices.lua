@@ -5,6 +5,7 @@ local _, ns = ...
 
 local CALLER = "Subassembly"
 local AH_CUT = 0.95
+ns.AH_CUT = AH_CUT -- the public API's break-even uses the same cut
 
 -- ---------------------------------------------------------------------------------------------
 -- Providers: { name, Available(), Price(itemID) -> copper|nil, Age(itemID) -> days|nil }
