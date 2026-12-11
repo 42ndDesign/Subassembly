@@ -61,7 +61,7 @@ if api then ... end
 - **Missing data is not an error.** Reads return `nil`, or a table with `nil` fields.
 - **Expected refusals** on writes return `nil, reason`. Reason strings are part of the contract;
   new ones may be added in a minor version, so callers must treat unknown reasons as failure.
-- **Limits** (`maxBatches`, `limit`): a number is clamped to the documented range; a non-number
+- **Limits** (`maxBatches`, `limit`): a number is floored, then clamped to the documented range; a non-number
   other than `nil` is a caller error.
 - **Money** is copper. Rounding to the nearest integer happens only at the API boundary, on the
   value returned; anything computed from a cost (break-even) uses the unrounded value.
@@ -201,7 +201,7 @@ api.GetOpportunities(caller, limit) -> nil | { {
 
 `Planner.Opportunities` over the recipes this character can use, best profit first. Money fields
 are **per craft**, not per unit: `yield` is the expected units per craft (Master Chef included)
-and `sell` is `sellNow × yield`. `margin` is `profit / cost` (a ratio). Rows whose `profit` is
+and `sell` is `floor(unrounded sell price per unit × yield)`. `margin` is `profit / cost` (a ratio). Rows whose `profit` is
 nil (unpriceable) are left out. `limit` defaults to 50, clamped to 1–500. The docs mark it
 expensive: it ranks every known recipe; don't call it per frame or per tooltip.
 
@@ -213,7 +213,9 @@ api.AddPlan(caller, item, qty) -> planID, totalQty | nil, "not_craftable"
 
 - `qty`: integer 1–10000 items; anything else is a caller error.
 - Like the UI, plans are whole crafts: `qty` is rounded up to a multiple of the item's craft unit
-  (`Planner.CraftUnit`). Then `ns.AddPlan` runs: an existing plan for the item is raised by that
+  (`Planner.CraftUnit` without a tree: the first usable recipe's yield). For the rare item with
+  several recipes of different yields this can differ from the unit the planned tree ends up
+  using; accepted for v1 and noted in the docs. Then `ns.AddPlan` runs: an existing plan for the item is raised by that
   much, otherwise a plan is created. Recalc, events and saving happen exactly as for a click.
 - Returns the plan's id (see `GetPlans` on id stability) and its total `qty` in items after the
   add.
@@ -225,7 +227,8 @@ api.AddToList(caller, item, target, list) -> listID, target
                                            | nil, "not_craftable" | nil, "no_list"
 ```
 
-- `list`: a list ID (number) or a name (non-empty string; empty is a caller error). A number that
+- `list`: required. A list ID (number) or a name (non-empty string); nil or empty is a caller
+  error. A number that
   matches no list returns `nil, "no_list"`. A name with no matching list creates a list with that
   name; name matching is exact (case-sensitive), first match wins. Creating a list this way does
   **not** change which list the player has selected (`ns.CreateList` gains a no-select option).
@@ -242,8 +245,8 @@ api.ShowWindow(caller)            -- opens the planner (ns.ShowWindow)
 api.ShowCraftLog(caller, item)    -- opens the Craft Log on that item (ns.ShowCraftLog)
 ```
 
-Both may be called any time after ready. In combat `ShowWindow` does nothing but print
-Subassembly's usual "not in combat" line (it holds a secure button); `ShowCraftLog` works.
+Both may be called any time after ready. In combat `ShowWindow` prints "the planner opens after
+combat." and does nothing (`ns.ShowWindow`'s existing behavior); `ShowCraftLog` works.
 
 ### Chat notice
 
@@ -295,9 +298,14 @@ say handlers should be cheap or debounce. Events pass no internal tables.
 1. **`Planner.MakeCost(ctx, itemID) -> each, recipeID`**: cheapest make-only cost per unit (the
    item itself must be made, its reagents at their cheapest of buy or make), using expected
    yield. Factor the per-recipe chain cost out of `Planner.Opportunities` into a shared helper so
-   the two agree. `nil` with no usable recipe or an unpriceable reagent.
+   the two agree. `nil` when no usable recipe can be fully priced (a recipe with an unpriceable
+   reagent is skipped, the others still count).
+
+   `Planner.Opportunities` rows also gain `yield` (the expected yield it already computes), so
+   `GetOpportunities` doesn't recompute it in `API.lua`.
 2. **`ns.AvgCrafted(itemID) -> each, window`** in `CraftLog.lua`: walks that item's entries in the
-   existing `byOutput` index on each call — no result cache, because entry costs use today's
+   existing `byOutput` index (its build moves out of `ns.LastCrafted` into a shared local helper)
+   on each call — no result cache, because entry costs use today's
    price for unrecorded reagents, the 30-day window moves with `time()`, and result counts get
    corrected after logging. Cheap per item. `ns.CraftHistory` keeps its own computation; a test
    checks the two agree.
