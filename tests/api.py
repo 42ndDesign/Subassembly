@@ -251,6 +251,63 @@ check("ShowCraftLog shows the craft log", L("SubassemblyCraftLogFrame:IsShown()"
 check("Show before ready raises", fresh.eval("function() return pcall(Subassembly.API.v1.ShowWindow, 'T') end")()[0] is False)
 L("function() NS.ClearAllPlans(); for _, l in ipairs(NS.Lists()) do if l.name == 'Gizmos' then NS.DeleteList(l.id) end end; FlushTimers() end")()
 
+print("v1 contract (frozen: removing or renaming anything here breaks consumers)")
+V1_FUNCTIONS = ["IsReady", "RegisterCallback", "UnregisterCallback", "UnregisterAllCallbacks",
+                "GetItemCost", "GetBreakEven", "GetCraftHistory", "GetCraftedItems", "CanCraft",
+                "GetPlans", "GetLists", "GetOpportunities", "AddPlan", "AddToList", "ShowWindow", "ShowCraftLog"]
+for fn in V1_FUNCTIONS:
+    check(f"v1.{fn}", L(f"type(Subassembly.API.v1.{fn})") == "function")
+check("v1.MINOR is a number", L("type(Subassembly.API.v1.MINOR)") == "number")
+
+def has(t, fields, label):
+    missing = [f for f in fields if t[f] is None]
+    check(f"{label} fields", not missing, missing)
+
+L("""function()
+  NS.ClearAllPlans(); NS.AddPlan(2841, 2, 'C')
+  LC = NS.CreateList('Contract', nil, true); NS.SetListTarget(LC.id, 2841, 4, 'C')
+end""")()
+c = L("API.GetItemCost('T', 2841)")
+has(c, ["itemID", "lastCrafted", "avgCrafted", "makeNow", "buyNow", "sellNow"], "GetItemCost")
+has(c.lastCrafted, ["each", "time", "how"], "lastCrafted")
+has(c.avgCrafted, ["each", "window"], "avgCrafted")
+has(c.makeNow, ["each", "recipeID"], "makeNow")
+has(c.buyNow, ["each", "source"], "buyNow")
+has(c.sellNow, ["each", "source"], "sellNow")
+h = L("API.GetCraftHistory('T', 2841)")
+has(h, ["itemID", "made", "recent", "avgEach", "avgWindow", "batches", "days"], "GetCraftHistory")
+has(h.batches[1], ["time", "last", "character", "characterKey", "recipeID", "crafts", "made", "cost", "each", "how", "reagents"], "batch")
+has(h.batches[1].reagents[1], ["itemID", "qty", "cost", "priced", "now"], "reagent")
+has(h.days[1], ["day", "time", "made", "cost", "each", "how"], "day")
+has(L("API.GetCraftedItems('T')[1]"), ["itemID", "made", "recent", "last"], "GetCraftedItems row")
+has(L("API.CanCraft('T', 2841)[1]"), ["recipeID", "crafter", "crafterKey", "prof"], "CanCraft row")
+has(L("API.GetPlans('T')[1]"), ["id", "itemID", "qty", "made", "addedBy", "created"], "GetPlans row")
+lists = L("API.GetLists('T')")
+contract_list = [l for l in lists.values() if l.name == "Contract"][0]
+has(contract_list, ["id", "name", "items"], "GetLists row")
+has(contract_list["items"][1], ["itemID", "target", "addedBy"], "list item")
+has(L("API.GetOpportunities('T', 1)[1]"), ["itemID", "recipeID", "yield", "cost", "sell", "profit", "margin", "chainCost", "chainProfit"], "opportunity row")
+L("function() NS.ClearAllPlans(); NS.DeleteList(LC.id); FlushTimers() end")()
+
+print("Added by in tooltips")
+L("""function()
+  TIP = {}
+  GameTooltip.AddLine = function(_, text) table.insert(TIP, tostring(text)) end
+  GameTooltip.AddDoubleLine = function(_, a, b) table.insert(TIP, tostring(a) .. "=" .. tostring(b)) end
+  NS.ClearAllPlans(); NS.AddPlan(2841, 2, 'Tipper'); NS.Recalc(); NS.ShowWindow(); FlushTimers()
+  SubassemblyFrame.menu:Refresh() -- builds the plan menu's rows, as clicking the picker does
+end""")()
+tip = L("""function()
+  TIP = {}
+  for _, f in ipairs(ALLFRAMES()) do
+    if rawget(f, '_addedByPlanRow') then local s = f:GetScript('OnEnter'); if s then s(f) end end
+  end
+  for _, t in ipairs(TIP) do if t:find('Added by Tipper') then return true end end
+  return false
+end""")()
+check("plan menu row tooltip names who added it", tip is True)
+L("function() NS.ClearAllPlans(); FlushTimers() end")()
+
 print()
 if failures:
     print(f"{failures} failure(s)")

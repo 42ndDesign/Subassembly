@@ -608,6 +608,7 @@ function ns.BuildListsPage(page, width)
       elseif not line and (r.short or 0) > 0 then
         lines[#lines + 1] = "None of your characters knows a recipe for it, so Restock skips it."
       end
+      if r.addedBy then lines[#lines + 1] = "Added by " .. r.addedBy end
       W.ItemTooltip(self, r.itemID, lines)
     end)
   end)
