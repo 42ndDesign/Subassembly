@@ -98,3 +98,184 @@ local function checkWriteReady()
     error(PREFIX .. "not ready yet: wait for IsReady() or the READY callback", 3)
   end
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- Reads. Every read returns nil before ready (after checking its arguments).
+-- ---------------------------------------------------------------------------------------------
+local function round(x) return x and floor(x + 0.5) or nil end
+
+local function charName(key)
+  local n = key and ns.CharName(key)
+  if n == "?" then return nil end
+  return n
+end
+
+-- Unrounded costs per unit; GetItemCost rounds a copy, GetBreakEven uses these.
+local function rawCosts(id)
+  local c = { itemID = id }
+  local each, t, how = ns.LastCrafted(id)
+  if t then c.lastCrafted = { each = each, time = t, how = each and how or nil } end
+  local avg, window = ns.AvgCrafted(id)
+  if avg then c.avgCrafted = { each = avg, window = window } end
+  local make, recipeID = ns.Planner.MakeCost(ns.PlannerContext(), id)
+  if make then c.makeNow = { each = make, recipeID = recipeID } end
+  local buy, bsrc = ns.BuyUnit(id, 1)
+  if buy then c.buyNow = { each = buy, source = bsrc } end
+  local sell, ssrc = ns.SellUnit(id)
+  if sell then c.sellNow = { each = sell, source = ssrc } end
+  return c
+end
+
+---@class SubassemblyCost
+---@field each number|nil copper per unit
+---@class SubassemblyItemCost
+---@field itemID number
+---@field lastCrafted {each: number|nil, time: number, how: "then"|"now"|nil}|nil
+---@field avgCrafted {each: number, window: "30 days"|"all time"}|nil
+---@field makeNow {each: number, recipeID: number}|nil
+---@field buyNow {each: number, source: "AH"|"vendor"|"quote"}|nil
+---@field sellNow {each: number, source: "AH"|"vendor"}|nil
+
+---Every cost Subassembly knows for one unit of an item. Fields are nil when unknown.
+---@param caller string your add-on's name
+---@param item number|string itemID, item link or "item:N"
+---@return SubassemblyItemCost|nil
+function api.GetItemCost(caller, item)
+  checkCaller(caller)
+  local id = checkItem(item)
+  if not ready then return nil end
+  local c = rawCosts(id)
+  for _, k in ipairs({ "lastCrafted", "avgCrafted", "makeNow", "buyNow", "sellNow" }) do
+    if c[k] then c[k].each = round(c[k].each) end
+  end
+  return c
+end
+
+local BASES = { lastCrafted = true, avgCrafted = true, makeNow = true, buyNow = true }
+
+---The listing price whose proceeds after the AH cut cover the chosen cost. Deposit not included.
+---@param caller string
+---@param item number|string
+---@param basis "lastCrafted"|"avgCrafted"|"makeNow"|"buyNow"
+---@return number|nil copper
+function api.GetBreakEven(caller, item, basis)
+  checkCaller(caller)
+  local id = checkItem(item)
+  if not BASES[basis] then
+    error(PREFIX .. "basis must be \"lastCrafted\", \"avgCrafted\", \"makeNow\" or \"buyNow\" (got " .. tostring(basis) .. ")", 2)
+  end
+  if not ready then return nil end
+  local b = rawCosts(id)[basis]
+  if not (b and b.each) then return nil end
+  return math.ceil(b.each / ns.AH_CUT - 1e-6)
+end
+
+---One item's craft history from the account-wide craft log. nil when never crafted.
+---@param caller string
+---@param item number|string
+---@param maxBatches number|nil newest batches to return, default 20, clamped to 1..500
+---@return table|nil
+function api.GetCraftHistory(caller, item, maxBatches)
+  checkCaller(caller)
+  local id = checkItem(item)
+  local limit = checkLimit(maxBatches, 20, 500, "maxBatches")
+  if not ready then return nil end
+  local h = ns.CraftHistory(id)
+  if h.made == 0 then return nil end
+  local out = { itemID = id, made = h.made, recent = h.recent, avgEach = round(h.avgEach),
+    avgWindow = h.avgWindow, batches = {}, days = {} }
+  for i = 1, math.min(#h.batches, limit) do
+    local b = h.batches[i]
+    local reagents = {}
+    for j, g in ipairs(b.reagents) do
+      reagents[j] = { itemID = g.itemID, qty = g.qty, cost = round(g.cost), priced = g.priced, now = g.now and true or false }
+    end
+    out.batches[i] = { time = b.t, last = b.last, characterKey = b.char, character = charName(b.char),
+      recipeID = b.recipe, crafts = b.crafts, made = b.made, cost = round(b.cost), each = round(b.each),
+      how = b.how, reagents = reagents }
+  end
+  for i, d in ipairs(h.days) do
+    out.days[i] = { day = d.day, time = d.t, made = d.made, cost = round(d.cost), each = round(d.each), how = d.how }
+  end
+  return out
+end
+
+---Every item in the craft log, most recently crafted first.
+---@param caller string
+---@return {itemID: number, made: number, recent: number, last: number}[]|nil
+function api.GetCraftedItems(caller)
+  checkCaller(caller)
+  if not ready then return nil end
+  local out = {}
+  for i, it in ipairs(ns.CraftLogItems()) do
+    out[i] = { itemID = it.itemID, made = it.made, recent = it.recent, last = it.last }
+  end
+  return out
+end
+
+---Usable recipes that make the item (this character's, plus alts' with "use alt recipes" on).
+---@param caller string
+---@param item number|string
+---@return {recipeID: number, crafter: string|nil, crafterKey: string, prof: string|nil}[]|nil
+function api.CanCraft(caller, item)
+  checkCaller(caller)
+  local id = checkItem(item)
+  if not ready then return nil end
+  local rs = ns.RecipesFor(id)
+  if #rs == 0 then return nil end
+  local out = {}
+  for i, r in ipairs(rs) do
+    out[i] = { recipeID = r.recipeID, crafterKey = r.crafter, crafter = charName(r.crafter),
+      prof = r.recipe and r.recipe.prof }
+  end
+  return out
+end
+
+---The current plan book. Plan ids are only valid within it: key on itemID.
+---@param caller string
+---@return {id: number, itemID: number, qty: number, made: number, addedBy: string|nil, created: number|nil}[]|nil
+function api.GetPlans(caller)
+  checkCaller(caller)
+  if not ready then return nil end
+  local out = {}
+  for i, p in ipairs(ns.Plans()) do
+    out[i] = { id = p.id, itemID = p.itemID, qty = p.qty, made = p.made or 0, addedBy = p.addedBy, created = p.created }
+  end
+  return out
+end
+
+---Every list (account-wide), with its items' targets.
+---@param caller string
+---@return {id: number, name: string, items: {itemID: number, target: number, addedBy: string|nil}[]}[]|nil
+function api.GetLists(caller)
+  checkCaller(caller)
+  if not ready then return nil end
+  local out = {}
+  for i, l in ipairs(ns.Lists()) do
+    local items = {}
+    for j, it in ipairs(l.items) do items[j] = { itemID = it.itemID, target = it.target, addedBy = it.addedBy } end
+    out[i] = { id = l.id, name = l.name, items = items }
+  end
+  return out
+end
+
+---The most profitable recipes you can use, best profit first. Money is PER CRAFT. Expensive:
+---ranks every known recipe; don't call it per frame or per tooltip.
+---@param caller string
+---@param limit number|nil default 50, clamped to 1..500
+---@return table[]|nil
+function api.GetOpportunities(caller, limit)
+  checkCaller(caller)
+  local n = checkLimit(limit, 50, 500, "limit")
+  if not ready then return nil end
+  local out = {}
+  for _, r in ipairs(ns.Planner.Opportunities(ns.PlannerContext(), ns.KnownRecipes())) do
+    if r.profit then
+      out[#out + 1] = { itemID = r.itemID, recipeID = r.recipeID, yield = r.yield, cost = round(r.cost),
+        sell = round(r.sell), profit = round(r.profit), margin = r.margin, chainCost = round(r.chainCost),
+        chainProfit = round(r.chainProfit) }
+      if #out >= n then break end
+    end
+  end
+  return out
+end
