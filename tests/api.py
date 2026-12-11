@@ -121,6 +121,72 @@ E("""function()
 end""")()
 check("a failing handler doesn't stop the others", E("OKRAN") is True and E("#HANDLER_ERRORS") == 1)
 
+print("Reads")
+A = "Subassembly.API.v1"
+L(f"function() API = {A} end")()
+fresh = new_session("loaded")
+check("GetItemCost before ready: nil", fresh.eval("Subassembly.API.v1.GetItemCost('T', 2841)") is None)
+check("GetPlans before ready: nil", fresh.eval("Subassembly.API.v1.GetPlans('T')") is None)
+
+c = L("API.GetItemCost('T', 2841)")
+check("lastCrafted 150 'then'", c.lastCrafted.each == 150 and c.lastCrafted.how == "then" and c.lastCrafted.time is not None)
+check("avgCrafted 150 over 30 days", c.avgCrafted.each == 150 and c.avgCrafted.window == "30 days")
+check("makeNow 135 by Smelt Bronze", c.makeNow.each == 135 and c.makeNow.recipeID == 2659, (c.makeNow.each, c.makeNow.recipeID))
+check("buyNow 195 AH", c.buyNow.each == 195 and c.buyNow.source == "AH")
+check("sellNow 185 AH", c.sellNow.each == 185 and c.sellNow.source == "AH", c.sellNow.each)
+for arg in ('"2841"', '"|cff1eff00|Hitem:2841::::|h[Bronze Bar]|h|r"', '"item:2841:0"'):
+    check(f"item argument {arg[:18]}…", L(f"API.GetItemCost('T', {arg}).itemID") == 2841)
+w = L("API.GetItemCost('T', 2592)")
+check("no craft data: itemID, no craft-based costs", w.itemID == 2592 and w.lastCrafted is None and w.makeNow is None)
+
+check("break-even on last crafted 158", L("API.GetBreakEven('T', 2841, 'lastCrafted')") == 158)
+check("break-even covers the cost", (158 * 95) // 100 >= 150 and (157 * 95) // 100 < 150)
+check("break-even nil without a value", L("API.GetBreakEven('T', 2592, 'makeNow')") is None)
+
+# caller errors, blamed on the calling chunk
+blame = L("""function(src)
+  local f = assert(load(src, '@caller.lua'))
+  local ok, err = pcall(f)
+  return ok, err
+end""")
+for src, label in (("Subassembly.API.v1.GetItemCost('', 2841)", "empty caller"),
+                   ("Subassembly.API.v1.GetItemCost('T', 0)", "item 0"),
+                   ("Subassembly.API.v1.GetItemCost('T', 2841.5)", "non-integer item"),
+                   ("Subassembly.API.v1.GetItemCost('T', {})", "table item"),
+                   ("Subassembly.API.v1.GetBreakEven('T', 2841, 'cheapest')", "unknown basis"),
+                   ("Subassembly.API.v1.GetCraftHistory('T', 2841, 'ten')", "non-number limit"),
+                   ("Subassembly.API.v1.GetItemCost('T', math.huge)", "infinite item"),
+                   ("Subassembly.API.v1.GetItemCost('T', '1e999')", "overflowing exponent string"),
+                   ("Subassembly.API.v1.GetItemCost('T', '0x10')", "hex string item"),
+                   ("Subassembly.API.v1.GetItemCost('T', '1e3')", "exponent string item"),
+                   ("Subassembly.API.v1.GetItemCost('T', 0/0)", "nan item")):
+    ok, err = blame(src)
+    check(f"caller error: {label}", ok is False and "Subassembly API: " in str(err) and "caller.lua:" in str(err), err)
+
+h = L("API.GetCraftHistory('T', 2841)")
+check("history made 2", h.made == 2, h.made)
+b = h.batches[1]
+check("batch shape", b.characterKey == "Player-1-0000AAAA" and b.character and b.recipeID == 2659 and b.time and b.reagents[1].itemID)
+check("history of never-crafted: nil", L("API.GetCraftHistory('T', 7506)") is None)
+check("maxBatches 0 clamps to 1", L("#API.GetCraftHistory('T', 2841, 0).batches") == 1)
+check("crafted items list bronze", L("API.GetCraftedItems('T')[1].itemID") == 2841)
+
+cc = L("API.CanCraft('T', 2841)")
+check("CanCraft bronze", cc[1].recipeID == 2659 and cc[1].crafterKey == "Player-1-0000AAAA" and cc[1].crafter and cc[1].prof)
+check("CanCraft wool: nil", L("API.CanCraft('T', 2592)") is None)
+
+L("function() NS.ClearAllPlans(); NS.AddPlan(4375, 1, 'X'); LR = NS.CreateList('R', nil, true); NS.SetListTarget(LR.id, 4375, 3) end")()
+check("GetPlans shape", L("API.GetPlans('T')[1].itemID") == 4375 and L("API.GetPlans('T')[1].addedBy") == "X")
+L("function() API.GetPlans('T')[1].qty = 999; local ls = API.GetLists('T'); ls[#ls].items[1].target = 999 end")()
+check("GetPlans is a copy", L("NS.Plans()[1].qty") == 1)
+check("GetLists is a copy", L("LR.items[1].target") == 3)
+
+ops = L("API.GetOpportunities('T', 2)")
+check("opportunities limited to 2", L("#API.GetOpportunities('T', 2)") == 2)
+check("opportunity rows have yield and profit", ops[1]["yield"] and ops[1].profit is not None and ops[2].profit is not None)
+check("sorted by profit", ops[1].profit >= ops[2].profit)
+L("function() NS.ClearAllPlans(); NS.DeleteList(LR.id); FlushTimers() end")()
+
 print()
 if failures:
     print(f"{failures} failure(s)")
