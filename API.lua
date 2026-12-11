@@ -280,3 +280,156 @@ function api.GetOpportunities(caller, limit)
   end
   return out
 end
+
+-- ---------------------------------------------------------------------------------------------
+-- Chat notice: writes in one frame are announced on the next, one line per caller per kind.
+-- ---------------------------------------------------------------------------------------------
+local KINDS = { "created", "plans", "raised", "listAdd", "listSet" }
+local pending, flushQueued = {}, false
+
+local function joinFew(list)
+  local shown = {}
+  for i = 1, math.min(#list, 5) do shown[i] = list[i] end
+  local s = table.concat(shown, ", ")
+  if #list > 5 then s = s .. ", …and " .. (#list - 5) .. " more" end
+  return s
+end
+
+local function lineFor(caller, kind, list)
+  local n = #list
+  if kind == "created" then
+    return ("%s created %s %s"):format(caller, n == 1 and "list" or "lists", joinFew(list))
+  elseif kind == "plans" then
+    return n == 1 and ("%s added a plan (%s)"):format(caller, list[1])
+      or ("%s added %d plans (%s)"):format(caller, n, joinFew(list))
+  elseif kind == "raised" then
+    return n == 1 and ("%s raised a plan (%s)"):format(caller, list[1])
+      or ("%s raised %d plans (%s)"):format(caller, n, joinFew(list))
+  elseif kind == "listAdd" then
+    return n == 1 and ("%s added %s"):format(caller, list[1])
+      or ("%s added %d list items (%s)"):format(caller, n, joinFew(list))
+  else -- listSet
+    return n == 1 and ("%s set %s"):format(caller, list[1])
+      or ("%s changed %d list targets (%s)"):format(caller, n, joinFew(list))
+  end
+end
+
+local function flush()
+  flushQueued = false
+  local callers = {}
+  for caller in pairs(pending) do callers[#callers + 1] = caller end
+  table.sort(callers)
+  for _, caller in ipairs(callers) do
+    for _, kind in ipairs(KINDS) do
+      local list = pending[caller][kind]
+      if list then ns.Print(lineFor(caller, kind, list)) end
+    end
+  end
+  wipe(pending)
+end
+
+local function note(caller, kind, text)
+  local p = pending[caller] or {}
+  pending[caller] = p
+  p[kind] = p[kind] or {}
+  table.insert(p[kind], text)
+  if not flushQueued then
+    flushQueued = true
+    C_Timer.After(0, flush)
+  end
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Writes. They raise before ready (dropping a write quietly is worse than failing loudly).
+-- ---------------------------------------------------------------------------------------------
+local MAX_QTY, MAX_TARGET = 10000, 100000
+
+local function isWhole(v, max) return type(v) == "number" and v == floor(v) and v >= 1 and v <= max end
+
+---Plan `qty` of an item (rounded up to whole crafts). An existing plan for it is raised.
+---@param caller string
+---@param item number|string
+---@param qty number whole number, 1..10000 items
+---@return number|nil planID only valid in the current plan book (key on itemID)
+---@return number|string total qty in items, or the reason: "not_craftable"
+function api.AddPlan(caller, item, qty)
+  checkCaller(caller)
+  checkWriteReady()
+  local id = checkItem(item)
+  if not isWhole(qty, MAX_QTY) then
+    error(PREFIX .. "qty must be a whole number from 1 to " .. MAX_QTY .. " (got " .. tostring(qty) .. ")", 2)
+  end
+  if #ns.RecipesFor(id) == 0 then return nil, "not_craftable" end
+  local unit = ns.Planner.CraftUnit(ns.PlannerContext(), id)
+  local add = math.ceil(qty / unit) * unit
+  local plan, created = ns.AddPlan(id, add, caller)
+  if created then
+    note(caller, "plans", ("%s ×%d"):format(ns.ItemName(id), add))
+  else
+    note(caller, "raised", ("%s +%d, now ×%d"):format(ns.ItemName(id), add, plan.qty))
+  end
+  return plan.id, plan.qty
+end
+
+---Put an item on a list (by id, or by name: a new name creates the list, without selecting it).
+---@param caller string
+---@param item number|string
+---@param target number|nil 1..100000; nil: a new item gets one craft's worth, an existing one keeps its target
+---@param list number|string list id or name
+---@return number|nil listID
+---@return number|string the item's target, or the reason: "not_craftable" | "no_list"
+function api.AddToList(caller, item, target, list)
+  checkCaller(caller)
+  checkWriteReady()
+  local id = checkItem(item)
+  if target ~= nil and not isWhole(target, MAX_TARGET) then
+    error(PREFIX .. "target must be nil or a whole number from 1 to " .. MAX_TARGET .. " (got " .. tostring(target) .. ")", 2)
+  end
+  local l
+  if type(list) == "number" then
+    l = ns.GetList(list)
+    if not l then return nil, "no_list" end
+  elseif type(list) == "string" and list ~= "" then
+    for _, x in ipairs(ns.Lists()) do
+      if x.name == list then l = x break end
+    end
+  else
+    error(PREFIX .. "list must be a list id or a non-empty list name", 2)
+  end
+  if #ns.RecipesFor(id) == 0 then return nil, "not_craftable" end
+  if not l then
+    l = ns.CreateList(list, nil, true)
+    note(caller, "created", ("\"%s\""):format(l.name))
+  end
+  for _, it in ipairs(l.items) do
+    if it.itemID == id then
+      if target and target ~= it.target then
+        ns.SetListTarget(l.id, id, target)
+        note(caller, "listSet", ("%s's target to %d in \"%s\""):format(ns.ItemName(id), target, l.name))
+      end
+      return l.id, it.target
+    end
+  end
+  local t = target or ns.DefaultTarget(id)
+  ns.SetListTarget(l.id, id, t, caller)
+  note(caller, "listAdd", ("%s to list \"%s\""):format(ns.ItemName(id), l.name))
+  return l.id, t
+end
+
+---Open the planner. In combat it prints a notice and does nothing.
+---@param caller string
+function api.ShowWindow(caller)
+  checkCaller(caller)
+  checkWriteReady()
+  ns.ShowWindow()
+end
+
+---Open the Craft Log on an item.
+---@param caller string
+---@param item number|string
+function api.ShowCraftLog(caller, item)
+  checkCaller(caller)
+  checkWriteReady()
+  local id = checkItem(item)
+  ns.ShowCraftLog(id)
+end

@@ -197,6 +197,60 @@ check("opportunity rows have yield and profit", ops[1]["yield"] and ops[1].profi
 check("sorted by profit", ops[1].profit >= ops[2].profit)
 L("function() NS.ClearAllPlans(); NS.DeleteList(LR.id); FlushTimers() end")()
 
+print("Writes")
+check("write before ready raises", fresh.eval("function() return pcall(Subassembly.API.v1.AddPlan, 'T', 2841, 1) end")()[0] is False)
+for args, label in (("'T', 2841, 0", "qty 0"), ("'T', 2841, 10001", "qty 10001"), ("'T', 2841, 2.5", "qty 2.5"),
+                    ("'T', 2841, '3'", "qty string")):
+    check(f"AddPlan raises on {label}", L(f"function() return pcall(API.AddPlan, {args}) end")()[0] is False)
+for args, label in (("'T', 4375, 0, 'L'", "target 0"), ("'T', 4375, 100001, 'L'", "target 100001"),
+                    ("'T', 4375, 1.5, 'L'", "target 1.5"), ("'T', 4375, nil, nil", "nil list"), ("'T', 4375, nil, ''", "empty list")):
+    check(f"AddToList raises on {label}", L(f"function() return pcall(API.AddToList, {args}) end")()[0] is False)
+
+L("function() NS.ClearAllPlans(); FlushTimers(); printed = {} end")()
+r1 = L("function() return API.AddPlan('Tester', 2841, 3) end")()
+check("AddPlan rounds up to whole crafts", r1[1] == 4, r1)
+check("new plan attributed", L("NS.Plans()[1].addedBy") == "Tester")
+r2 = L("function() return API.AddPlan('Other', 2841, 1) end")()
+check("raise returns the same plan and the total", r2[0] == r1[0] and r2[1] == 6, r2)
+check("raise doesn't re-attribute", L("NS.Plans()[1].addedBy") == "Tester")
+r3 = L("function() return API.AddPlan('Tester', 2592, 1) end")()
+check("not craftable", r3 == (None, "not_craftable") and L("#NS.Plans()") == 1, r3)
+
+L("function() SEL1 = SubassemblyDB.selectedList; NLISTS = #NS.Lists() end")()
+a1 = L("function() return API.AddToList('Tester', 4375, nil, 'Gizmos') end")()
+check("list created by name, item added at a craft's worth",
+      a1[0] is not None and a1[1] == L("NS.DefaultTarget(4375)") and L("#NS.Lists()") == L("NLISTS") + 1, a1)
+check("created list not selected", L("SubassemblyDB.selectedList") == L("SEL1"))
+check("list item attributed", L(f"NS.GetList({a1[0]}).items[1].addedBy") == "Tester")
+a2 = L("function() return API.AddToList('Tester', 4375, 7, 'Gizmos') end")()
+check("target set", a2 == (a1[0], 7), a2)
+L("function() FlushTimers(); printed = {} end")()
+a3 = L(f"function() return API.AddToList('Tester', 4375, nil, {a1[0]}) end")()
+L("function() FlushTimers() end")()
+check("existing item, nil target: unchanged and silent", a3 == (a1[0], 7) and L("#printed") == 0, (a3, L("#printed")))
+check("unknown list id", L("function() return API.AddToList('Tester', 4375, nil, 9999) end")() == (None, "no_list"))
+L("function() NLISTS = #NS.Lists() end")()
+check("not craftable creates no list",
+      L("function() return API.AddToList('Tester', 2592, nil, 'New') end")() == (None, "not_craftable") and L("#NS.Lists()") == L("NLISTS"))
+
+L("function() NS.ClearAllPlans(); FlushTimers(); printed = {} end")()
+L("""function()
+  API.AddPlan('A1', 2841, 2); API.AddPlan('A1', 4375, 1); API.AddPlan('A2', 7506, 1)
+  NPRINT0 = #printed
+  FlushTimers()
+end""")()
+check("nothing printed until the next frame", L("NPRINT0") == 0)
+lines = list(L("printed").values())
+check("one line per caller per kind", len(lines) == 2, lines)
+check("lines name the caller", any("A1 added 2 plans" in l for l in lines) and any("A2 added a plan" in l for l in lines), lines)
+check("lines carry the Subassembly prefix", all("Subassembly:" in l for l in lines), lines)
+
+L("function() API.ShowWindow('T'); API.ShowCraftLog('T', 2841); FlushTimers() end")()
+check("ShowWindow shows the planner", L("SubassemblyFrame:IsShown()") is True)
+check("ShowCraftLog shows the craft log", L("SubassemblyCraftLogFrame:IsShown()") is True)
+check("Show before ready raises", fresh.eval("function() return pcall(Subassembly.API.v1.ShowWindow, 'T') end")()[0] is False)
+L("function() NS.ClearAllPlans(); for _, l in ipairs(NS.Lists()) do if l.name == 'Gizmos' then NS.DeleteList(l.id) end end; FlushTimers() end")()
+
 print()
 if failures:
     print(f"{failures} failure(s)")
