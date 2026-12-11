@@ -140,7 +140,17 @@ w = L("API.GetItemCost('T', 2592)")
 check("no craft data: itemID, no craft-based costs", w.itemID == 2592 and w.lastCrafted is None and w.makeNow is None)
 
 check("break-even on last crafted 158", L("API.GetBreakEven('T', 2841, 'lastCrafted')") == 158)
-check("break-even covers the cost", (158 * 95) // 100 >= 150 and (157 * 95) // 100 < 150)
+check("break-even covers the cost", L("""function()
+  local be, each = API.GetBreakEven('T', 2841, 'lastCrafted'), API.GetItemCost('T', 2841).lastCrafted.each
+  return math.floor(be * NS.AH_CUT) >= math.ceil(each) and math.floor((be - 1) * NS.AH_CUT) < math.ceil(each)
+end""")())
+check("break-even with a fractional cost", L("""function()
+  local orig = NS.AvgCrafted
+  NS.AvgCrafted = function() return 100.5, '30 days' end
+  local be = API.GetBreakEven('T', 2841, 'avgCrafted')
+  NS.AvgCrafted = orig
+  return be == 107 and math.floor(be * NS.AH_CUT) >= 101 and math.floor((be - 1) * NS.AH_CUT) < 101
+end""")())
 check("break-even nil without a value", L("API.GetBreakEven('T', 2592, 'makeNow')") is None)
 
 # caller errors, blamed on the calling chunk
