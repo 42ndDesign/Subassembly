@@ -3,7 +3,8 @@
 Subassembly has a public API for other add-ons. You can read what an item cost to craft (from the
 player's craft log), what it would cost to make now, craft history, usable recipes, plans, lists
 and the most profitable crafts. You can also add plans and list items, and open Subassembly's
-windows. Nothing here can remove or change the player's existing data.
+windows. Nothing here removes the player's data. Writes can add plans and raise their quantities, and
+can add list items and set their targets, and every write is announced in chat.
 
 The API is stable: v1 only grows (see [Stability](#stability)). It lives at `Subassembly.API.v1`.
 
@@ -43,8 +44,9 @@ login) you would miss the event.
 
 ## Rules for every call
 
-**Caller name.** The first argument of every function is your add-on's name: a non-empty string,
-normally your add-on's folder name. Subassembly uses it in error messages, in the chat notice the
+**Caller name.** The first argument of every function is your add-on's name: a string of 1 to 64
+characters with no `|` character (which would break chat colour codes), normally your add-on's
+folder name. Anything else is a caller error. Subassembly uses it in error messages, in the chat notice the
 player sees, and to record who added a plan or list item.
 
 **Item arguments.** Wherever a function takes an `item`, pass one of:
@@ -172,7 +174,8 @@ to 1 to 500. `days` is always complete.
 }
 ```
 
-A reagent's `cost` is its total for the batch. `priced` is false when the reagent had no price,
+A reagent's `cost` is its total for the batch. `priced` is false when the reagent had no price;
+then `cost` is a partial sum that may be 0, not `nil`,
 and `now` is `true` when its cost is today's price rather than the price at craft time, and `false`
 when it was not repriced. A batch's `cost`, `each` and `how` are `nil` when any reagent has no
 price.
@@ -203,6 +206,10 @@ Subassembly" button only where it would work.
 ```lua
 { { recipeID = 3319, crafter = "Mira" | nil, crafterKey = "Player-1234-ABCD", prof = "Blacksmithing" | nil }, ... }
 ```
+
+`prof` is the client's localized profession name (here shown as an English client would), or
+`"skill N"` when the profession is unknown. It is not a stable English key: don't compare it to
+fixed strings.
 
 `crafterKey` and `crafter` follow the same key-and-name rule as `characterKey` and `character`.
 
@@ -245,8 +252,10 @@ out.
 ```
 
 **Unlike every other cost in the API, the money here is per craft, not per unit.** `yield` is the
-expected number of units one craft makes, and `sell` is what those units sell for after the AH cut.
-`margin` is `profit / cost`, a ratio.
+expected number of units one craft makes, and `sell` is what those units sell for after the AH cut,
+or the vendor price when that is higher. `cost` is the craft with its parts at market price.
+`chainCost` and `chainProfit` are the same craft's cost and profit when each part is bought or
+made, whichever is cheaper. `margin` is `profit / cost`, a ratio, and is `nil` when `cost` is 0.
 
 **This call is expensive**: it ranks every recipe the player knows. Call it when the player asks,
 not per frame, per row or per tooltip.
@@ -268,7 +277,8 @@ items after the add), or `nil, "not_craftable"` when `CanCraft` would return `ni
 Plans are whole crafts, as in Subassembly's own window: `qty` is rounded up to a multiple of what
 one craft makes, so `AddPlan(..., 3)` for an item that comes four to a craft plans 4. For the rare
 item with several recipes of different yields, the rounding uses the first usable recipe's yield,
-which can differ from the recipe the plan ends up using. A new plan records your caller name as
+which can differ from the recipe the plan ends up using. A recipe with a fractional (average)
+yield rounds in steps of 1. A new plan records your caller name as
 `addedBy`; raising an existing plan does not change who added it.
 
 ### `api.AddToList(caller, item, target, list)`
@@ -280,8 +290,9 @@ call), or `nil, reason`:
   refused call creates nothing.
 - `"no_list"`: you passed a list id that matches no list.
 
-`list` is required: a list id (a number) or a list name (a non-empty string); anything else is a
-caller error. A name that matches no list creates a list with that name, without changing which
+`list` is required: a list id (a number) or a list name; anything else is a caller error. A name
+has leading and trailing whitespace trimmed first, and a name that is empty after trimming is a
+caller error. The trimmed name is used both to match and to create. A name that matches no list creates a list with that name, without changing which
 list the player has selected. Names match exactly (case-sensitive), and the first match wins.
 
 `target` is `nil` or a whole number of items from 1 to 100000; anything else is a caller error.
@@ -295,12 +306,12 @@ original `addedBy`.
 
 ### `api.ShowWindow(caller)`
 
-Opens the planner. In combat it prints a notice that the planner opens after combat and does
-nothing.
+Opens the planner. Raises before ready, like every write. In combat it prints a notice that the
+planner opens after combat and does nothing.
 
 ### `api.ShowCraftLog(caller, item)`
 
-Opens the Craft Log on that item. This works in combat.
+Opens the Craft Log on that item. Raises before ready, like every write. This works in combat.
 
 ### What the player sees
 
@@ -335,7 +346,7 @@ same `obj` and `event` again replaces the earlier handler.
 | Event | Handler arguments | When |
 |---|---|---|
 | `READY` | `(event)` | Once, when Subassembly becomes ready |
-| `PLANS_CHANGED` | `(event)` | The plan book changed |
+| `PLANS_CHANGED` | `(event)` | The plan book changed. Also fires on craft progress and on "Reset choices", so it can fire often |
 | `LISTS_CHANGED` | `(event)` | A list or a list's items or targets changed |
 | `CRAFT_LOG_UPDATED` | `(event, itemID \| nil)` | A craft was logged or corrected. `nil` means many entries changed at once, such as a price backfill |
 | `RECIPES_CHANGED` | `(event)` | The player's usable recipes changed (new or lost recipes, Master Chef rank, the "use alt recipes" setting) |
@@ -410,4 +421,7 @@ if subReady then api.ShowCraftLog(addonName, itemID) end
 ```
 
 `GetBreakEven` returns `nil` for an item the player has never crafted and can't make, so the row is
-left alone. Neither call is expensive, so they are fine to use per row and per tooltip.
+left alone. `GetBreakEven` computes only the basis you ask for, so a per-row call is reasonable, but the
+bases differ in cost: `makeNow` walks the recipe tree and is the heaviest, `lastCrafted` and
+`avgCrafted` are the lightest. Prefer a light basis in a long list, and cache results rather than
+calling on every redraw.
