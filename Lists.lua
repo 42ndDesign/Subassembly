@@ -219,12 +219,12 @@ function ns.SelectList(id)
   ns.Fire("SUB_LISTS_CHANGED")
 end
 
-function ns.CreateList(name, items)
+function ns.CreateList(name, items, noSelect)
   local id = ns.db.nextListID or 1
   ns.db.nextListID = id + 1
   local list = { id = id, name = name or ("List " .. id), items = items or {} }
   table.insert(ns.db.lists, list)
-  ns.db.selectedList = id
+  if not noSelect then ns.db.selectedList = id end
   ns.Fire("SUB_LISTS_CHANGED")
   return list
 end
@@ -244,7 +244,7 @@ function ns.DeleteList(id)
 end
 
 -- Sets an item's target (adds the item if it isn't on the list). target <= 0 removes it.
-function ns.SetListTarget(listID, itemID, target)
+function ns.SetListTarget(listID, itemID, target, addedBy)
   local l = ns.GetList(listID)
   itemID, target = tonumber(itemID), math.floor(tonumber(target) or 0)
   if not (l and itemID) then return end
@@ -256,7 +256,8 @@ function ns.SetListTarget(listID, itemID, target)
     end
   end
   if target > 0 then
-    table.insert(l.items, { itemID = itemID, target = target })
+    -- addedBy (optional): the add-on that added a new item, through the public API.
+    table.insert(l.items, { itemID = itemID, target = target, addedBy = addedBy })
     ns.Fire("SUB_LISTS_CHANGED")
   end
 end
@@ -267,12 +268,12 @@ function ns.DefaultTarget(itemID)
 end
 
 -- Adds an item to a list (no change if it's already there). Returns true if added.
-function ns.AddToList(listID, itemID)
+function ns.AddToList(listID, itemID, addedBy)
   local l = ns.GetList(listID)
   itemID = tonumber(itemID)
   if not (l and itemID) then return end
   for _, it in ipairs(l.items) do if it.itemID == itemID then return end end
-  ns.SetListTarget(listID, itemID, ns.DefaultTarget(itemID))
+  ns.SetListTarget(listID, itemID, ns.DefaultTarget(itemID), addedBy)
   return true
 end
 
@@ -367,7 +368,7 @@ function ns.ListRows(list, full)
   for _, it in ipairs(list.items) do
     local s = stock[it.itemID]
     local unit, expected, r = craftOf(it.itemID, ctx)
-    local row = { itemID = it.itemID, target = it.target, stock = s, recipe = r, unit = unit, expected = expected,
+    local row = { itemID = it.itemID, target = it.target, addedBy = it.addedBy, stock = s, recipe = r, unit = unit, expected = expected,
       plan = planFor(it.itemID) }
     if r then row.line = Planner.RestockLine(it.target, full and 0 or s.total, unit, expected, row.plan)
     else row.short = math.max(0, it.target - (full and 0 or s.total)) end

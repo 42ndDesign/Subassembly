@@ -36,7 +36,7 @@ local DEFAULTS = {
   window = {},       -- position
   minimap = { minimapPos = 225 }, -- LibDBIcon's record: { minimapPos (degrees), hide }
   shared = { plans = {}, nextPlanID = 1 }, -- the account's plans while alts may craft (useAltRecipes)
-  lists = {},        -- { { id, name, items = { { itemID, target } } } }: target stock (Lists.lua)
+  lists = {},        -- { { id, name, items = { { itemID, target, addedBy } } } }: target stock (Lists.lua)
   nextListID = 1,
   craftLog = {},     -- { { t, c = charKey, r = recipeID, o = output, n = made, y, g = { {itemID, qty, price then} } } } (CraftLog.lua)
 }
@@ -44,7 +44,7 @@ local DEFAULTS = {
 -- Per character: plans (unless they're shared, see ns.PlanBook) and craft bookkeeping.
 local CHAR_DEFAULTS = {
   version = 1,
-  plans = {},   -- { id, itemID, qty, made, overrides = { [itemID] = "buy"|"make" }, created }
+  plans = {},   -- { id, itemID, qty, made, overrides = { [itemID] = "buy"|"make" }, created, addedBy }
   nextPlanID = 1,
 }
 
@@ -150,7 +150,9 @@ function ns.SetPlansShared(on)
   ns.Fire("SUB_PLAN_CHANGED")
 end
 
-function ns.AddPlan(itemID, qty)
+-- Returns the plan and whether it was created (false: an existing plan was raised).
+-- addedBy (optional): the add-on that created it, through the public API.
+function ns.AddPlan(itemID, qty, addedBy)
   itemID, qty = tonumber(itemID), math.max(1, math.floor(tonumber(qty) or 1))
   if not itemID then return end
   -- one plan per item: adding again raises its quantity
@@ -158,15 +160,16 @@ function ns.AddPlan(itemID, qty)
     if p.itemID == itemID then
       p.qty = p.qty + qty
       ns.Fire("SUB_PLAN_CHANGED")
-      return p
+      return p, false
     end
   end
   local book = ns.PlanBook()
-  local plan = { id = book.nextPlanID, itemID = itemID, qty = qty, made = 0, overrides = {}, created = time() }
+  local plan = { id = book.nextPlanID, itemID = itemID, qty = qty, made = 0, overrides = {}, created = time(),
+    addedBy = addedBy }
   book.nextPlanID = book.nextPlanID + 1
   table.insert(book.plans, plan)
   ns.Fire("SUB_PLAN_CHANGED")
-  return plan
+  return plan, true
 end
 
 function ns.RemovePlan(id)
