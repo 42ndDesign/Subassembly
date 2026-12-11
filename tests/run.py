@@ -383,6 +383,23 @@ check("alt materials after your steps, while they fit", g("g10", "take[ORE]") ==
 check("stop note names where it stopped", "from Gold Power Core on" in lua.eval('NS.Gather.StopNote(g2, "in the mail")'))
 check("no note when nothing's left", lua.eval('NS.Gather.StopNote(g1, "in the mail")') is None)
 
+print("Make cost")
+mk = lua.eval("function(ctx, id) local e, r = NS.Planner.MakeCost(ctx, id); return e, r end")
+each, rid = mk(lua.eval("makeCtx()"), lua.eval("BRONZE_BAR"))
+check("bronze make cost 135 each (270 per craft / 2)", each == 135 and rid == 2659, (each, rid))
+lua.execute("pc = {}; for k, v in pairs(PRICES) do pc[k] = v end; pc[BRONZE_BAR] = 100; ctxCheap = makeCtx(pc)")
+check("buying cheaper: UnitCost picks buy", lua.eval("NS.Planner.UnitCost(ctxCheap, BRONZE_BAR)") == 100)
+each, _ = mk(lua.eval("ctxCheap"), lua.eval("BRONZE_BAR"))
+check("buying cheaper: MakeCost still makes", each == 135, each)
+check("no recipe: nil", mk(lua.eval("makeCtx()"), lua.eval("WOOL"))[0] is None)
+lua.execute("pn = {}; for k, v in pairs(PRICES) do pn[k] = v end; pn[COPPER_BAR] = nil; pn[COPPER_ORE] = nil; ctxNo = makeCtx(pn)")
+check("unpriceable reagent on the only recipe: nil", mk(lua.eval("ctxNo"), lua.eval("BRONZE_BAR"))[0] is None)
+lua.execute("opp = {}; for _, row in ipairs(NS.Planner.Opportunities(makeCtx(), R)) do opp[row.recipeID] = row end")
+check("opportunity rows carry yield", lua.eval("opp[2659].yield") == 2, lua.eval("opp[2659].yield"))
+each, _ = mk(lua.eval("makeCtx()"), lua.eval("GUR"))
+chain = lua.eval("opp[9269].chainCost / opp[9269].yield")
+check("MakeCost agrees with Opportunities' chain cost", abs(each - chain) <= 1, (each, chain))
+
 print()
 if failures:
     print(f"{failures} failure(s)")
