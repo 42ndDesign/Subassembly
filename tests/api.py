@@ -151,6 +151,13 @@ check("break-even with a fractional cost", L("""function()
   NS.AvgCrafted = orig
   return be == 107 and math.floor(be * NS.AH_CUT) >= 101 and math.floor((be - 1) * NS.AH_CUT) < 101
 end""")())
+check("break-even on lastCrafted never runs MakeCost", L("""function()
+  local orig, calls = NS.Planner.MakeCost, 0
+  NS.Planner.MakeCost = function(...) calls = calls + 1; return orig(...) end
+  local ok, be = pcall(API.GetBreakEven, 'T', 2841, 'lastCrafted')
+  NS.Planner.MakeCost = orig
+  return ok and be == 158 and calls == 0
+end""")())
 check("break-even nil without a value", L("API.GetBreakEven('T', 2592, 'makeNow')") is None)
 
 # caller errors, blamed on the calling chunk
@@ -169,7 +176,10 @@ for src, label in (("Subassembly.API.v1.GetItemCost('', 2841)", "empty caller"),
                    ("Subassembly.API.v1.GetItemCost('T', '1e999')", "overflowing exponent string"),
                    ("Subassembly.API.v1.GetItemCost('T', '0x10')", "hex string item"),
                    ("Subassembly.API.v1.GetItemCost('T', '1e3')", "exponent string item"),
-                   ("Subassembly.API.v1.GetItemCost('T', 0/0)", "nan item")):
+                   ("Subassembly.API.v1.GetItemCost('T', 0/0)", "nan item"),
+                   ("Subassembly.API.v1.GetItemCost(string.rep('a', 65), 2841)", "65-character caller"),
+                   ("Subassembly.API.v1.GetItemCost('a|cffff0000b', 2841)", "caller with a pipe"),
+                   ("Subassembly.API.v1.AddToList('T', 4375, nil, '   ')", "whitespace-only list name")):
     ok, err = blame(src)
     check(f"caller error: {label}", ok is False and "Subassembly API: " in str(err) and "caller.lua:" in str(err), err)
 
@@ -233,6 +243,13 @@ L("function() NLISTS = #NS.Lists() end")()
 check("not craftable creates no list",
       L("function() return API.AddToList('Tester', 2592, nil, 'New') end")() == (None, "not_craftable") and L("#NS.Lists()") == L("NLISTS"))
 
+L("function() NLISTS = #NS.Lists() end")()
+tr = L("function() return API.AddToList('Tester', 4375, nil, '  Trimmed  ') end")()
+check("list name is trimmed on create", L(f"NS.GetList({tr[0]}).name") == "Trimmed")
+tr2 = L("function() return API.AddToList('Tester', 4375, nil, ' Trimmed') end")()
+check("trimmed name matches the existing list", tr2[0] == tr[0] and L("#NS.Lists()") == L("NLISTS") + 1, tr2)
+L("function() NS.DeleteList(%d); FlushTimers() end" % tr[0])()
+
 L("function() NS.ClearAllPlans(); FlushTimers(); printed = {} end")()
 L("""function()
   API.AddPlan('A1', 2841, 2); API.AddPlan('A1', 4375, 1); API.AddPlan('A2', 7506, 1)
@@ -244,6 +261,16 @@ lines = list(L("printed").values())
 check("one line per caller per kind", len(lines) == 2, lines)
 check("lines name the caller", any("A1 added 2 plans" in l for l in lines) and any("A2 added a plan" in l for l in lines), lines)
 check("lines carry the Subassembly prefix", all("Subassembly:" in l for l in lines), lines)
+
+# The 5-item cap. The session has too few craftable items, so one item goes on 7 lists.
+L("function() NS.ClearAllPlans(); FlushTimers(); printed = {}; NLISTS = #NS.Lists() end")()
+L("""function()
+  for i = 1, 7 do API.AddToList('Capper', 4375, nil, 'Cap' .. i) end
+  FlushTimers()
+end""")()
+cap_lines = [l for l in L("printed").values() if "Capper added 7 list items" in l]
+check("notice caps a line at 5 items", len(cap_lines) == 1 and "…and 2 more)" in cap_lines[0], list(L("printed").values()))
+L("function() for _, l in ipairs(NS.Lists()) do if l.name:find('^Cap%d$') then NS.DeleteList(l.id) end end; FlushTimers() end")()
 
 L("function() API.ShowWindow('T'); API.ShowCraftLog('T', 2841); FlushTimers() end")()
 check("ShowWindow shows the planner", L("SubassemblyFrame:IsShown()") is True)
