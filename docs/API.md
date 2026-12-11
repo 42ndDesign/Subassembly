@@ -18,11 +18,20 @@ Add Subassembly as an optional dependency in your `.toc`:
 Then look the API up and wait until it is ready:
 
 ```lua
+local addonName, MyAddon = ...   -- your add-on's name, and a table that owns your callbacks
+
+local function start()
+  -- read from Subassembly here
+end
+
 local api = Subassembly and Subassembly.API and Subassembly.API.v1
 if api then
   if api.IsReady() then start() else api.RegisterCallback(MyAddon, "READY", start) end
 end
 ```
+
+Pass `addonName` as the caller name in every call. `MyAddon` can be any table (your add-on's
+table, or a new `{}`); `RegisterCallback` raises an error if its first argument is `nil`.
 
 Subassembly is ready once it has handled `PLAYER_LOGIN`: its saved variables are loaded and the
 current character is known. `READY` fires once, and `IsReady()` is already true inside your
@@ -319,7 +328,9 @@ and Lists view, so the player can see where they came from.
 Register with `api.RegisterCallback(obj, event, method)`; remove with
 `api.UnregisterCallback(obj, event)` or `api.UnregisterAllCallbacks(obj)`. This is a standard
 CallbackHandler registry: `method` is a function or the name of a method on `obj`, and handlers
-get the event name first.
+get the event name first. A function handler is called as `method(event, ...)`; a method-name
+handler is called as `obj:method(event, ...)`, so it receives `(self, event, ...)`. Registering the
+same `obj` and `event` again replaces the earlier handler.
 
 | Event | Handler arguments | When |
 |---|---|---|
@@ -364,33 +375,38 @@ This marks an auction row whose price is below what the item costs to make, show
 in the tooltip, and opens the Craft Log on click.
 
 ```lua
--- ## OptionalDeps: Subassembly in your .toc
+-- ## OptionalDeps: Subassembly   (in your .toc)
+local addonName, MyAddon = ...
+
 local api = Subassembly and Subassembly.API and Subassembly.API.v1
 local subReady = false
 if api then
-  if api.IsReady() then subReady = true
-  else api.RegisterCallback(MyAddon, "READY", function() subReady = true end) end
+  if api.IsReady() then
+    subReady = true
+  else
+    api.RegisterCallback(MyAddon, "READY", function(event) subReady = true end)
+  end
 end
 
 -- What the item cost to make: what it last cost to craft, else what it would cost now.
 local function breakEven(itemID)
   if not subReady then return nil end
-  return api.GetBreakEven("MyAddon", itemID, "lastCrafted")
-      or api.GetBreakEven("MyAddon", itemID, "makeNow")
+  return api.GetBreakEven(addonName, itemID, "lastCrafted")
+      or api.GetBreakEven(addonName, itemID, "makeNow")
 end
 
--- in your row update:
+-- in your row update (row, itemID and postPrice are yours):
 local be = breakEven(itemID)
 if be and postPrice < be then row:SetStatus("below cost") end
 
 -- in your tooltip:
-local c = subReady and api.GetItemCost("MyAddon", itemID)
+local c = subReady and api.GetItemCost(addonName, itemID)
 if c and c.lastCrafted and c.lastCrafted.each then
   GameTooltip:AddDoubleLine("Last crafted", GetMoneyString(c.lastCrafted.each))
 end
 
 -- on click:
-if subReady then api.ShowCraftLog("MyAddon", itemID) end
+if subReady then api.ShowCraftLog(addonName, itemID) end
 ```
 
 `GetBreakEven` returns `nil` for an item the player has never crafted and can't make, so the row is
