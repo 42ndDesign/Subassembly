@@ -51,6 +51,23 @@ L("function() for _, e in ipairs(SubassemblyDB.craftLog) do if e.o == 2841 then 
 check("never crafted: nil", L("NS.AvgCrafted(7506)") is None)
 check("AH cut exported", L("NS.AH_CUT") == 0.95)
 
+print("addedBy and CreateList")
+L("function() NS.ClearAllPlans(); P1, C1 = NS.AddPlan(4375, 1, 'X'); P2, C2 = NS.AddPlan(4375, 1, 'Y') end")()
+check("new plan: created, attributed", L("C1") is True and L("P1.addedBy") == "X")
+check("raised plan: not created, keeps addedBy", L("C2") is False and L("P2.addedBy") == "X" and L("P2.qty") == 2)
+L("function() NS.ClearAllPlans() end")()
+L("function() SEL0 = SubassemblyDB.selectedList; LQ = NS.CreateList('Quiet', nil, true) end")()
+check("CreateList with noSelect keeps the selection", L("SubassemblyDB.selectedList") == L("SEL0"))
+L("""function()
+  NS.SetListTarget(LQ.id, 4375, 3, 'X'); NS.SetListTarget(LQ.id, 4375, 5, 'Y'); NS.AddToList(LQ.id, 2841, 'Z')
+end""")()
+check("list item attributed on add only", L("LQ.items[1].addedBy") == "X" and L("LQ.items[1].target") == 5)
+check("AddToList passes addedBy", L("LQ.items[2].addedBy") == "Z")
+check("ListRows carry addedBy", L("NS.ListRows(LQ)[1].addedBy") == "X")
+L("function() LS = NS.CreateList('Loud') end")()
+check("CreateList without the flag selects", L("SubassemblyDB.selectedList") == L("LS.id"))
+L("function() NS.DeleteList(LQ.id); NS.DeleteList(LS.id); FlushTimers() end")()
+
 print()
 if failures:
     print(f"{failures} failure(s)")
