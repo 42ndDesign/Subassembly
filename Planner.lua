@@ -501,28 +501,51 @@ local function unitCost(ctx, itemID, memo, visiting)
 end
 Planner.UnitCost = function(ctx, itemID) return unitCost(ctx, itemID, {}, {}) end
 
+-- One recipe's reagent cost per craft: `total` with each part at market price (its cheapest
+-- make when unpriced) and `chain` with each part at its cheapest of buy or make. nil when a
+-- part can't be priced. The output is cut out of the search (transmute loops), with a fresh
+-- memo per recipe: costs found while this output is cut out would be wrong for others.
+local function recipeCosts(ctx, recipe)
+  local memo, cut = {}, { [recipe.output] = true }
+  local total, chain = 0, 0
+  for _, reagent in ipairs(recipe.reagents) do
+    local c = unitCost(ctx, reagent[1], memo, cut)
+    if not c then return nil end
+    total = total + (ctx.buyUnit(reagent[1], 1) or c) * reagent[2]
+    chain = chain + c * reagent[2]
+  end
+  return total, chain
+end
+
+-- Cheapest cost per unit to make itemID now (it must be made; its parts at their cheapest of
+-- buy or make), by expected yield, and that recipe. nil when no usable recipe can be priced.
+function Planner.MakeCost(ctx, itemID)
+  local best, bestID
+  for _, r in ipairs(ctx.recipesFor(itemID) or {}) do
+    local _, chain = recipeCosts(ctx, r.recipe)
+    if chain then
+      local per = chain / expectedOf(r)
+      if not best or per < best then best, bestID = per, r.recipeID end
+    end
+  end
+  return best, bestID
+end
+
+
 -- recipes = { [recipeID] = recipe } (the ones to rank). Returns rows sorted by profit per craft:
--- { recipeID=, recipe=, itemID=, cost=, sell=, profit=, margin=, chainCost=, chainProfit= }
+-- { recipeID=, recipe=, itemID=, yield=, cost=, sell=, profit=, margin=, chainCost=, chainProfit= }
 -- (per craft = per yield). cost/profit: the final craft, parts at market price (cheapest make
 -- when unpriced). chainCost/chainProfit: making whatever parts are cheaper to make.
 function Planner.Opportunities(ctx, recipes)
   local rows = {}
   for recipeID, recipe in pairs(recipes) do
-    -- a fresh memo per recipe: costs found while this output is cut out of the search would be
-    -- wrong for other recipes (transmute loops)
-    local memo = {}
     if recipe.output then
-      local total, chain, ok = 0, 0, true
-      for _, reagent in ipairs(recipe.reagents) do
-        local c = unitCost(ctx, reagent[1], memo, { [recipe.output] = true })
-        if not c then ok = false break end
-        total = total + (ctx.buyUnit(reagent[1], 1) or c) * reagent[2]
-        chain = chain + c * reagent[2]
-      end
+      local total, chain = recipeCosts(ctx, recipe)
+      local ok = total ~= nil
       local yield = ctx.yieldFor and ctx.yieldFor(recipeID, recipe)
         or ((recipe.yield and recipe.yield > 0) and recipe.yield or 1)
       local sell = ctx.sellUnit(recipe.output)
-      local row = { recipeID = recipeID, recipe = recipe, itemID = recipe.output,
+      local row = { recipeID = recipeID, recipe = recipe, itemID = recipe.output, yield = yield,
         cost = ok and floor(total + 0.5) or nil, chainCost = ok and floor(chain + 0.5) or nil,
         sell = sell and floor(sell * yield) or nil }
       if row.cost and row.sell then

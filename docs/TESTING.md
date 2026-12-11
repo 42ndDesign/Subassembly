@@ -64,3 +64,25 @@ Report back which of the bold questions failed.
 - [ ] Crafts from before this version are priced too: their batch tooltip says the prices come from Auctionator's history for that day. Only reagents Auctionator never scanned near that day show ~.
 - [ ] Esc closes it; it remembers where you dragged it.
 - [ ] Hover something you've crafted (in bags, the AH, a chat link): the tooltip has *Last crafted <date>  <cost> each*. Craft another batch: the line updates. The Options checkbox hides it.
+
+## Public API
+Use 2841 (Bronze Bar) below, or substitute an item you craft. Items you have never crafted print `nil` for the craft-log lines. Each `/run` line prints its result.
+- [ ] `/run local a=Subassembly.API.v1; print(a.IsReady(), a.MINOR)` prints `true 1`.
+- [ ] `/run local c=Subassembly.API.v1.GetItemCost("Test", 2841); print(c.lastCrafted and c.lastCrafted.each, c.avgCrafted and c.avgCrafted.each, c.makeNow and c.makeNow.each, c.buyNow and c.buyNow.each, c.sellNow and c.sellNow.each)` prints copper values (nil where unknown), not an error.
+- [ ] `/run print(Subassembly.API.v1.GetBreakEven("Test", 2841, "makeNow"))` prints a copper price a little above the make cost (the AH cut). `"lastCrafted"`, `"avgCrafted"` and `"buyNow"` work too.
+- [ ] `/run print(Subassembly.API.v1.GetBreakEven("Test", 2841, "bogus"))` raises "Subassembly API: basis must be ..." pointing at that line.
+- [ ] `/run local h=Subassembly.API.v1.GetCraftHistory("Test", 2841, 3); print(h and h.made, h and h.recent, h and #h.batches, h and h.batches[1] and h.batches[1].character)` prints at most 3 batches.
+- [ ] `/run local l=Subassembly.API.v1.GetCraftedItems("Test"); print(l and #l, l and l[1] and l[1].itemID)` matches the first item in the Craft Log.
+- [ ] `/run local r=Subassembly.API.v1.CanCraft("Test", 2841); print(r and #r, r and r[1].recipeID, r and r[1].crafter, r and r[1].prof)` prints a recipe if you can make it, else `nil`.
+- [ ] `/run for _,p in ipairs(Subassembly.API.v1.GetPlans("Test")) do print(p.id, p.itemID, p.qty, p.made, p.addedBy) end` lists your plans.
+- [ ] `/run for _,l in ipairs(Subassembly.API.v1.GetLists("Test")) do print(l.id, l.name, #l.items) end` lists your lists.
+- [ ] `/run for i,o in ipairs(Subassembly.API.v1.GetOpportunities("Test", 3)) do print(i, o.itemID, o.cost, o.sell, o.profit) end` prints up to 3 rows, best profit first. Money is per craft (compare with the Opportunities view).
+- [ ] `/run print(Subassembly.API.v1.AddPlan("Test", 2841, 3))` prints a plan id and a total rounded up to whole crafts. Next frame, chat says "Subassembly: Test added a plan (Bronze Bar ×4)". Run it again: "Test raised a plan (...)".
+- [ ] Open the plan menu and hover the new plan: the tooltip shows "Added by Test". A plan you made yourself has no such line.
+- [ ] `/run print(Subassembly.API.v1.AddPlan("Test", 6948, 1))` (Hearthstone, not craftable) prints `nil not_craftable` and adds nothing.
+- [ ] `/run print(Subassembly.API.v1.AddToList("Test", 2841, nil, "API test"))` prints a list id and a target. Chat says 'Test created list "API test"' and 'Test added Bronze Bar to list "API test"'. The list you had selected is still selected.
+- [ ] Hover that item in the Lists view: "Added by Test". Run the line again: nothing is printed to chat. Then `/run print(Subassembly.API.v1.AddToList("Test", 2841, 40, "API test"))` prints the list id and 40, and chat says "Test set Bronze Bar's target to 40 in "API test"".
+- [ ] `/run print(Subassembly.API.v1.AddToList("Test", 2841, nil, 99999))` prints `nil no_list`.
+- [ ] `/run Subassembly.API.v1.ShowWindow("Test")` opens the planner (in combat it prints that it opens after combat).
+- [ ] `/run Subassembly.API.v1.ShowCraftLog("Test", 2841)` opens the Craft Log on that item.
+- [ ] Clean up: delete the "API test" list and the test plan in the UI.
