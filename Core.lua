@@ -25,7 +25,7 @@ local DEFAULTS = {
     quoteMaxAge = 600,       -- seconds a live quote is trusted
     minimapButton = true,    -- show the minimap button (LibDBIcon)
     autoClearFinished = false, -- remove a plan as soon as its last item is made
-    opportunitySort = "margin", -- Opportunities order: "margin" or "profit" (per craft)
+    opportunitySort = "margin", -- Opportunities order: "margin", "profit" (per craft) or "rate" (gold per hour)
     opportunityShowPlanned = false, -- Opportunities lists items that already have a plan too
     tooltipLastCrafted = true, -- item tooltips show what the last batch you crafted cost each
   },

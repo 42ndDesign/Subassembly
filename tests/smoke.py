@@ -1032,6 +1032,9 @@ def ordered(key):
 check("listed by margin, highest first", ordered("margin"))
 L("function() NS.settings.opportunitySort = 'profit'; NS.RefreshWindow() end")()
 check("Profit sorts by profit per craft", ordered("profit"))
+L("function() NS.settings.opportunitySort = 'rate'; NS.RefreshWindow() end")()
+check("Gold/hr sorts by rate", ordered("rate"))
+check("rows carry a rate", L("OPPLIST.data[1].rate") is not None, L("OPPLIST.data[1].rate"))
 L("function() NS.settings.opportunitySort = 'margin' end")()
 
 print("Opportunities: hide planned")
