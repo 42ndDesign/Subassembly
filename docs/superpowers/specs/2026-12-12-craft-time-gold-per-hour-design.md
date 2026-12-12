@@ -25,7 +25,7 @@ each part of it) earns, so a crafter can trade gold for time knowingly.
 
 `ns.CastSeconds(recipeID)` returns seconds or nil: `C_Spell.GetSpellInfo(id).castTime` when
 `C_Spell.GetSpellInfo` exists, else the 4th return of `GetSpellInfo(id)`; milliseconds / 1000;
-values read through `ns.plain`. Cached in a session-local table (including misses).
+values read through `ns.plain`. Known times are cached for the session; misses aren't (spell info may load late).
 
 **Unverified on Forever.** Step one of implementation is a throwaway probe addon (see the probe
 addon technique) logging both calls' cast time for a few known recipes (a smelt, an engineering
@@ -39,14 +39,12 @@ In `buildNode`, per make option:
 
 - `option.time = crafts × cast + Σ child.time` (children whose choice is Make; bought children
   add 0).
-- `option.timeIncomplete` if `cast` is nil or any Make child is `timeIncomplete`.
+- Unknown time is `nil`: `option.time` is nil when its cast or any made part's time is unknown; bought nodes have `time = 0`.
 
 Per node:
 
-- `node.makeTime`, `node.makeTimeIncomplete` from the chosen best option (set even when the node
-  is bought).
-- `node.time = makeTime` when the choice is Make (root always), else 0; `node.timeIncomplete`
-  likewise.
+- `node.makeTime` from the chosen best option (set even when the node is bought).
+- `node.time = makeTime` when the choice is Make (root always), else 0.
 
 Derived (computed in UI from node fields, or as small Planner helpers so they are testable):
 
@@ -54,11 +52,11 @@ Derived (computed in UI from node fields, or as small Planner helpers so they ar
 - Plan rate: `Rate(root profit, root.time)`.
 - A part's own rate: `Rate(node.saving, node.makeTime)`.
 - Plan without that part: `Rate(profit − saving, root.time − node.time)` (Make nodes only).
-- Any `timeIncomplete` input -> the rate is unknown (`?`).
+- Any `nil` time input -> the rate is unknown (`?`).
 
-`Planner.Opportunities`: each row gets `time` / `timeIncomplete` for one craft under the same
-cheapest make/buy mix its profit already uses, split into `ownTime` (the item's own cast) and
-`partsTime` (made parts), and `rate = Rate(profit, time)`.
+`Planner.Opportunities`: each row gets `time` = the recipe's own cast (its parts bought, the same mix
+as its Profit column), `rate = Rate(profit, time)`, and `chainTime` / `chainRate` for making the
+parts that are cheaper to make.
 
 ## Formatting (`Util.lua`)
 
@@ -85,7 +83,8 @@ Rates: whole gold with the gold color, e.g. `487 g/hr`; negative rates signed li
 
 ### Profit tile
 Corner text (`tiles[3].sub`) shows the rate across the plans in view (Σprofit ÷ Σtime). The
-existing "last craft(s) lose(s)" warning takes precedence. Tile tooltip adds
+existing "last craft(s) lose(s)" warning takes precedence. The margin that used to sit in the
+corner moves into the tile's tooltip. Tile tooltip adds
 `Craft time 5:10 (crafts left, current choices)`.
 
 ### Plans menu
@@ -93,14 +92,14 @@ Each row: `5:10 left` (or `done`) left of the made/qty count; "All plans" shows 
 -> `? left`.
 
 ### Opportunities (`UITabs.lua`)
-- `g/hr` column, 44 px, between Profit and Margin.
+- `g/h` column (`487g/h`), 50 px, between Profit and Margin.
 - Third sort chip "Gold/hr"; `ns.settings.opportunitySort = "rate"`; unknown rates sort last.
-- Tooltip adds `Craft time 1:02: 0:10 for the item, 0:52 for parts you'd make`.
+- Tooltip: `Craft time m:ss · N g/hr`; under 'Making the parts too', its own craft time and rate.
 
 ## Testing
 
 - `tests/run.py` (offline, lupa): add cast times to the Gnomish Universal Remote fixture and
-  assert node `time`/`makeTime` with Make and Buy choices, `timeIncomplete` propagation when one
+  assert node `time`/`makeTime` with Make and Buy choices, `nil` time propagation when one
   cast is missing, plan rate, a part's own rate and "without it" rate, Opportunities time/rate,
   `ns.Duration` edges (0, 59, 60, 3599, 3600, nil).
 - `docs/TESTING.md`: probe result for `castTime`; 464 px window docks cleanly; Time column and

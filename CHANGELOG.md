@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Craft time and gold per hour.** The Tree has a **Time** column: how long the crafts for each made part take, from each recipe's cast time, and the plan's total on its top row. Bought parts that could be made show in grey what making them would add. Hover a part to see what making it earns per hour and what the whole plan would earn per hour if you bought it instead. The Profit tile shows the gold per hour of your plans (the margin moved into its tooltip), the plan menu shows each plan's time left, and Opportunities has a gold per hour column with a **Gold/hr** sort. Times count casts only, for what's left to make, the same way costs do; travel and Auction House time aren't included. The window is a little wider to make room.
+
 ## v0.9.1
 
 - **Hide planned is on by default**, for everyone, including if you've run v0.9.0. Untick it on Opportunities to list planned items again; that's remembered. The checkbox also sits further from the window's edge.
