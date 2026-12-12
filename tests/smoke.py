@@ -183,6 +183,8 @@ RECIPES = {
     [2659] = { name="Smelt Bronze", out=2841, r={{2840,1},{3576,1}}, qty=2 },
   },
 }
+CASTS_MS = { [9269] = 10000, [3942] = 5000, [2657] = 3000, [3304] = 3000, [2659] = 3000 }
+C_Spell = { GetSpellInfo = function(id) local ms = CASTS_MS[id]; if ms then return { castTime = ms } end end }
 OPEN_PROF = nil
 crafted = {}
 C_TradeSkillUI = {
@@ -278,15 +280,44 @@ steps = L("#NS.model.steps")
 check("5 steps queued", steps == 5, steps)
 check("first step is mining", L("NS.model.steps[1].prof") == "Mining")
 
+print("Craft time")
+check("cast seconds from the spell API", L("NS.CastSeconds(2659)") == 3, L("NS.CastSeconds(2659)"))
+check("unknown spell has no cast time", L("NS.CastSeconds(12345)") is None)
+check("context carries castOf", L("NS.PlannerContext().castOf(9269)") == 10)
+for sec, text in ((0, "0:00"), (59, "0:59"), (60, "1:00"), (3599, "59:59"), (3600, "1:00:00"), (3725, "1:02:05")):
+    check(f"duration {sec} -> {text}", L(f"NS.Duration({sec}, true)") == text, L(f"NS.Duration({sec}, true)"))
+check("unknown duration is ?", L("NS.Duration(nil, true)") == "?")
+check("gold per hour", L("NS.GoldPerHour(4870000, true)") == "487 g/hr", L("NS.GoldPerHour(4870000, true)"))
+check("gold per hour, short", L("NS.GoldPerHour(4870000, true, true)") == "487g/h", L("NS.GoldPerHour(4870000, true, true)"))
+check("negative gold per hour", L("NS.GoldPerHour(-1200000, true)") == "-120 g/hr", L("NS.GoldPerHour(-1200000, true)"))
+check("tiny loss rounds to 0 g/hr, not -0", L("NS.GoldPerHour(-3000, true)") == "0 g/hr", L("NS.GoldPerHour(-3000, true)"))
+check("unknown gold per hour", L("NS.GoldPerHour(nil, true)") == "? g/hr")
+
 print("Window")
 L("function() NS.ShowWindow(); FlushTimers() end")()
 check("window exists", L("SubassemblyFrame ~= nil"))
 for tab in ("Tree", "Shopping", "Queue", "Opportunities", "Lists"):
     L(f"function() NS.SelectTab('{tab}') end")()
 check("tabs render without errors", True)
+L("function() NS.SelectTab('Tree'); NS.RefreshWindow() end")()
+root_time = L("NS.Duration(NS.model.plans[1].root.time, true)")
+check("root time known in the smoke session", root_time != "?", root_time)
+L("""function()
+  TREE_TIMES = {}
+  for _, f in ipairs(ALLFRAMES()) do
+    if f._kind == "FontString" and f._parent and f._parent.time == f then TREE_TIMES[#TREE_TIMES + 1] = f:GetText() end
+  end
+end""")()
+check("tree rows have a time cell", L("#TREE_TIMES") > 0)
+check("the plan's row shows its craft time", L(f"""(function() for _, t in ipairs(TREE_TIMES) do if t == "{root_time}" then return true end end return false end)()"""))
 check("profit tile set", "+" in str(L("SubassemblyFrame.profitText:GetText()")), L("SubassemblyFrame.profitText:GetText()"))
 check("card: get materials when nothing is ready", L("NS.NextCard().headline") == "Get the materials", L("NS.NextCard().headline"))
 check("next card has a headline", L("SubassemblyFrame.card.headline:GetText()") not in (None, ""), L("SubassemblyFrame.card.headline:GetText()"))
+check("profit tile corner shows g/hr", "g/hr" in str(L("SubassemblyFrame.tiles[3].sub:GetText()")), L("SubassemblyFrame.tiles[3].sub:GetText()"))
+L("function() SubassemblyFrame.menu:Refresh() end")()
+plan_left = L("SubassemblyFrame.menu.rows[2].time:GetText()")
+check("menu: plan shows time left", plan_left == L("NS.Duration(NS.model.plans[1].root.time, true)") + " left", plan_left)
+check("menu: All plans shows the sum", L("SubassemblyFrame.menu.rows[1].time:GetText()") == plan_left, L("SubassemblyFrame.menu.rows[1].time:GetText()"))
 
 print("Profession window button")
 check("button on the profession window", L("SubassemblyProfessionsButton ~= nil and SubassemblyProfessionsButton._parent == ProfessionsFrame"))
@@ -1002,6 +1033,9 @@ def ordered(key):
 check("listed by margin, highest first", ordered("margin"))
 L("function() NS.settings.opportunitySort = 'profit'; NS.RefreshWindow() end")()
 check("Profit sorts by profit per craft", ordered("profit"))
+L("function() NS.settings.opportunitySort = 'rate'; NS.RefreshWindow() end")()
+check("Gold/hr sorts by rate", ordered("rate"))
+check("rows carry a rate", L("OPPLIST.data[1].rate") is not None, L("OPPLIST.data[1].rate"))
 L("function() NS.settings.opportunitySort = 'margin' end")()
 
 print("Opportunities: hide planned")

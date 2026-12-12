@@ -19,6 +19,15 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] The Opportunities view lists your Engineering recipes, sorted by profit.
 - [ ] **Hide planned** on Opportunities is ticked from the start (also after v0.9.0), with a margin between its label and the window's edge: items with a plan aren't listed. Untick and they're back; `/reload` keeps the choice.
 - [ ] With All plans and two plans: each plan's top row in the Tree has **-** [n] **+**. **+** and **-** change that plan only (Shift: 10 crafts), typing a number applies after a moment, Escape puts it back. Nothing overlaps the name or the profit.
+- [ ] The window is a little wider (464 px) and still docks beside the profession window and the AH with no overlap.
+- [ ] Tree: a **Time** column between Buy | Make and the saving. Made parts show their craft time (their casts plus the parts made for them); the plan's top row shows the plan's total; bought parts that could be made show a grey **(+m:ss)**; parts with no recipe show nothing. Nothing overlaps the quantity box on the top row. A plan over an hour shows its h:mm:ss time, and a bought part its grey (+h:mm:ss), without being cut off in the 38 px Time column.
+- [ ] Hover a made part: **Adds craft time** (crafts x cast, + parts), **Making earns N g/hr**, **Plan without it N g/hr**. Hover a bought part with a recipe: **Making would add**. Hover the top row: **Craft time m:ss · N g/hr**.
+- [ ] Switch a made part to Buy: its time turns grey (+m:ss) and the plan's time drops by that much.
+- [ ] Profit tile: the corner shows **N g/hr**; hover shows Craft time and Margin. With a plan whose last craft loses, the corner still says **last craft loses**.
+- [ ] Plan menu: each unfinished plan shows **m:ss left**, All plans shows the sum, finished plans show none. Long plan names don't run into the time-left text.
+- Cast times come from `C_Spell.GetSpellInfo(id).castTime` (milliseconds). Confirmed on Forever 2026-12-13: smelts and cooking 3.0s, Whirring Bronze Gizmo 5.125s, Gnomish Universal Remote 12.5s; the global `GetSpellInfo` doesn't exist.
+- [ ] Opportunities: a **g/h** column, and **Gold/hr** sorts by it (unknown last). The tooltip shows the craft time and rate, and for "Making the parts too" its own time and rate. The header row (filter box, Unpriced, Sort, Margin / Profit / Gold/hr chips) fits without overlapping at the new width.
+- [ ] A recipe the client gives no cast time for shows **?** for its time and rate, and the plan's time and g/hr show **?** too (unless that part is bought).
 
 ## 3. Shopping
 - [ ] With two plans: the header says **All plans**, the Tree shows both, and Shopping's total covers both. Pick one plan in the menu: Tree, totals, Shopping, Queue and Search in Auctionator narrow to it, and the Next card says THIS PLAN ONLY.

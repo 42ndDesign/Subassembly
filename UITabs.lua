@@ -250,9 +250,11 @@ function ns.BuildOpportunitiesPage(page, width)
   fl:SetText("filter by name or profession")
   local showAll = W.Check(page, "Unpriced", "Also list recipes with an unpriced part.")
   showAll:SetPoint("LEFT", filter, "RIGHT", 10, 0)
-  -- sort: margin (profit over cost) or profit per craft
+  -- sort: margin (profit over cost), profit per craft, or gold per hour of crafting
+  local sortRate = W.FlatButton(page, "Gold/hr", 56, 18, "chipOff")
+  sortRate:SetPoint("TOPRIGHT", 0, -3)
   local sortProfit = W.FlatButton(page, "Profit", 50, 18, "chipOff")
-  sortProfit:SetPoint("TOPRIGHT", 0, -3)
+  sortProfit:SetPoint("RIGHT", sortRate, "LEFT", -4, 0)
   local sortMargin = W.FlatButton(page, "Margin", 50, 18, "chipOff")
   sortMargin:SetPoint("RIGHT", sortProfit, "LEFT", -4, 0)
   local sortLabel = W.Text(page, "GameFontDisableSmall", "RIGHT")
@@ -260,6 +262,7 @@ function ns.BuildOpportunitiesPage(page, width)
   sortLabel:SetText("Sort")
   W.Tip(sortMargin, "Sort by margin", "Highest profit relative to the parts' cost first.")
   W.Tip(sortProfit, "Sort by profit", "Highest profit per craft first.")
+  W.Tip(sortRate, "Sort by gold per hour", "Highest profit per hour of crafting first: the final craft's profit over its cast time.")
   -- second row: the count line, Read (when a profession isn't read), Hide planned
   local hidePlanned = W.Check(page, "Hide planned", "Leave out items you already have a plan for (any plan, finished ones too until you clear them).")
   hidePlanned:SetSize(20, 20)
@@ -279,7 +282,8 @@ function ns.BuildOpportunitiesPage(page, width)
     row.plan = W.FlatButton(row, "Plan", 38, 16, "quiet")
     row.plan:SetPoint("RIGHT", 0, 0)
     row.margin = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.margin:SetPoint("RIGHT", row.plan, "LEFT", -4, 0); row.margin:SetWidth(40)
-    row.profit = W.Text(row, nil, "RIGHT"); row.profit:SetPoint("RIGHT", row.margin, "LEFT", -4, 0); row.profit:SetWidth(80)
+    row.rate = W.Text(row, "GameFontHighlightSmall", "RIGHT"); row.rate:SetPoint("RIGHT", row.margin, "LEFT", -4, 0); row.rate:SetWidth(50)
+    row.profit = W.Text(row, nil, "RIGHT"); row.profit:SetPoint("RIGHT", row.rate, "LEFT", -4, 0); row.profit:SetWidth(80)
     row.name = W.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
     row.name:SetPoint("RIGHT", row.profit, "LEFT", -4, 0)
@@ -291,6 +295,7 @@ function ns.BuildOpportunitiesPage(page, width)
     row.name:SetText(ns.ItemName(r.itemID) .. yield)
     row.profit:SetText(r.profit and ns.SignedMoney(r.profit) or "")
     row.margin:SetText(r.margin and (math.floor(r.margin * 100 + 0.5) .. "%") or "")
+    row.rate:SetText(r.rate and ns.GoldPerHour(r.rate, false, true) or "")
     row.plan:SetScript("OnClick", function()
       local plan = ns.AddPlan(r.itemID, math.max(1, math.floor(r.recipe.yield or 1)))
       -- show it alongside the rest (a single-plan view would hide it)
@@ -303,9 +308,11 @@ function ns.BuildOpportunitiesPage(page, width)
         { "Parts at market price", ns.Money(r.cost) },
         { "Sells for", ns.Money(r.sell) },
         { "Final craft profit", r.profit and ns.SignedMoney(r.profit) or "?" },
+        { "Craft time", ns.Duration(r.time, true) .. " · " .. ns.GoldPerHour(r.rate) },
       }
       if r.chainProfit and r.chainProfit ~= r.profit then
         lines[#lines + 1] = { "Making the parts too", ns.SignedMoney(r.chainProfit) }
+        lines[#lines + 1] = { "  craft time", ns.Duration(r.chainTime, true) .. " · " .. ns.GoldPerHour(r.chainRate) }
       end
       lines[#lines + 1] = "Per craft. Ranked by the final craft alone: profit from making the parts you could also take by selling them."
       W.ItemTooltip(self, r.itemID, lines)
@@ -319,6 +326,12 @@ function ns.BuildOpportunitiesPage(page, width)
     local pa, pb = a.profit or -math.huge, b.profit or -math.huge
     if pa ~= pb then return pa > pb end
     return (a.recipe.name or "") < (b.recipe.name or "")
+  end
+
+  local function byRate(a, b)
+    local ra, rb = a.rate or -math.huge, b.rate or -math.huge
+    if ra ~= rb then return ra > rb end
+    return byMargin(a, b)
   end
 
   local function apply()
@@ -337,10 +350,13 @@ function ns.BuildOpportunitiesPage(page, width)
         end
       end
     end
-    local sortBy = ns.settings.opportunitySort == "profit" and "profit" or "margin"
-    if sortBy == "margin" then table.sort(data, byMargin) end -- the planner ranks by profit
+    local s = ns.settings.opportunitySort
+    local sortBy = (s == "profit" or s == "rate") and s or "margin"
+    if sortBy == "margin" then table.sort(data, byMargin) -- the planner ranks by profit
+    elseif sortBy == "rate" then table.sort(data, byRate) end
     W.StyleButton(sortMargin, sortBy == "margin" and "chipOn" or "chipOff")
     W.StyleButton(sortProfit, sortBy == "profit" and "chipOn" or "chipOff")
+    W.StyleButton(sortRate, sortBy == "rate" and "chipOn" or "chipOff")
     list:SetData(data)
     local n = 0
     for _, r in ipairs(data) do if r.profit and r.profit > 0 then n = n + 1 end end
@@ -363,6 +379,7 @@ function ns.BuildOpportunitiesPage(page, width)
   end)
   sortMargin:SetScript("OnClick", function() ns.settings.opportunitySort = "margin"; apply() end)
   sortProfit:SetScript("OnClick", function() ns.settings.opportunitySort = "profit"; apply() end)
+  sortRate:SetScript("OnClick", function() ns.settings.opportunitySort = "rate"; apply() end)
 
   function page:Refresh()
     rows = ns.Planner.Opportunities(ns.PlannerContext(), ns.KnownRecipes())

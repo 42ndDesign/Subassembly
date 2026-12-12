@@ -38,6 +38,28 @@ function ns.SignedMoney(copper)
   return "|cffaaaaaa0c|r"
 end
 
+-- Seconds as a clock: 25 -> "0:25", 310 -> "5:10", 3725 -> "1:02:05". nil -> "?" (grey unless
+-- plainText).
+function ns.Duration(sec, plainText)
+  if sec == nil then return plainText and "?" or "|cff888888?|r" end
+  sec = math.floor(sec + 0.5)
+  local h, m, s = math.floor(sec / 3600), math.floor(sec / 60) % 60, sec % 60
+  if h > 0 then return ("%d:%02d:%02d"):format(h, m, s) end
+  return ("%d:%02d"):format(m, s)
+end
+
+-- Copper per hour as whole gold: "487 g/hr" (short: "487g/h"), gold coloured, red when
+-- negative. nil -> "? g/hr".
+function ns.GoldPerHour(copperPerHour, plainText, short)
+  local unit = short and "g/h" or " g/hr"
+  if copperPerHour == nil then return (plainText and "?" or "|cff888888?|r") .. unit end
+  local g = copperPerHour >= 0 and math.floor(copperPerHour / 10000 + 0.5) or -math.floor(-copperPerHour / 10000 + 0.5)
+  if g == 0 then g = 0 end -- no "-0" on Lua 5.1
+  local text = g .. unit
+  if plainText then return text end
+  return (g < 0 and "|cffff5050" or "|cffffd100") .. text .. "|r"
+end
+
 -- Item name and icon; requests the item from the server when it isn't cached yet and fires
 -- SUB_ITEM_LOADED when it arrives so the UI can redraw.
 local pending = {}

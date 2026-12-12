@@ -6,7 +6,7 @@ local _, ns = ...
 local W = ns.W
 local unpack = unpack or table.unpack
 
-local WIDTH, HEIGHT = 420, 640
+local WIDTH, HEIGHT = 464, 640
 local PAD = 10
 local INNER = WIDTH - 2 * PAD
 local frame, tabs, pages, current = nil, {}, {}, nil
@@ -348,9 +348,10 @@ local function refreshHeader()
     sel.name:SetText("No plans yet")
     sel.sub:SetText("Add one from a profession window")
     for _, t in ipairs(tiles) do t.value:SetText("|cff888888-|r"); if t.sub then t.sub:SetText("") end end
+    frame.profitTip = nil
     return
   end
-  local cost, revenue, profit, open, losers = 0, 0, 0, 0, 0
+  local cost, revenue, profit, open, losers, time = 0, 0, 0, 0, 0, 0
   for _, entry in ipairs(scopedEntries()) do
     local r = entry.root
     if r then
@@ -359,6 +360,7 @@ local function refreshHeader()
       if r.cost and cost then cost = cost + r.cost else cost = nil end
       if r.revenue and revenue then revenue = revenue + r.revenue else revenue = nil end
       if r.profit and profit then profit = profit + r.profit else profit = nil end
+      if r.time and time then time = time + r.time else time = nil end
     end
   end
   if e then
@@ -375,6 +377,7 @@ local function refreshHeader()
   if open == 0 then
     for _, t in ipairs(tiles) do t.value:SetText("|cff888888-|r") end
     tiles[3].value:SetText("|cff40ff40made|r"); tiles[3].sub:SetText("")
+    frame.profitTip = nil
     return
   end
   tiles[1].value:SetText(cost and ns.Money(cost) or "|cffff8040incomplete|r")
@@ -385,12 +388,16 @@ local function refreshHeader()
       -- the total hides it: the last step loses, so selling the parts would earn more
       tiles[3].sub:SetText("|cffff8040" .. (losers == 1 and "last craft loses" or (losers .. " last crafts lose")) .. "|r")
     else
-      tiles[3].sub:SetText(cost > 0 and (math.floor(profit / cost * 100 + 0.5) .. "% margin") or "")
+      tiles[3].sub:SetText(ns.GoldPerHour(ns.Planner.Rate(profit, time)))
     end
   else
     tiles[3].value:SetText("|cffff8040incomplete|r")
     tiles[3].sub:SetText("")
   end
+  frame.profitTip = {
+    { "Craft time", ns.Duration(time, true) .. " (crafts left, current choices)" },
+    { "Margin", (profit and cost and cost > 0) and (math.floor(profit / cost * 100 + 0.5) .. "%") or "?" },
+  }
 end
 
 local function refreshTabs()
@@ -448,7 +455,9 @@ local function buildMenu()
     row.count = W.Text(row, "GameFontHighlightSmall", "RIGHT")
     row.count:SetPoint("RIGHT", row.remove, "LEFT", -4, 0); row.count:SetWidth(50)
     row.name = W.Text(row, "GameFontHighlight")
-    row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0); row.name:SetPoint("RIGHT", row.count, "LEFT", -4, 0)
+    row.time = W.Text(row, "GameFontDisableSmall", "RIGHT")
+    row.time:SetPoint("RIGHT", row.count, "LEFT", -4, 0); row.time:SetWidth(56)
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0); row.name:SetPoint("RIGHT", row.time, "LEFT", -4, 0)
     menu.rows[i] = row
   end
   -- past MENU_ROWS - 1 plans, the wheel scrolls the plans (All plans stays on top)
@@ -494,12 +503,20 @@ local function buildMenu()
     local scope = ns.Scope()
     local shown = math.min(#plans + 1, MENU_ROWS)
     offset = math.max(0, math.min(offset, #plans - (MENU_ROWS - 1)))
+    local allTime, anyLeft = 0, false
+    for _, e in ipairs(plans) do
+      if e.root then
+        anyLeft = true
+        if e.root.time and allTime then allTime = allTime + e.root.time else allTime = nil end
+      end
+    end
     for i, row in ipairs(self.rows) do
       local e = i > 1 and plans[offset + i - 1]
       if i == 1 then
         row.icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
         row.name:SetText("All plans")
         row.count:SetText(#plans > 0 and tostring(#plans) or "")
+        row.time:SetText(anyLeft and (ns.Duration(allTime, true) .. " left") or "")
         row.sel:SetShown(scope == nil)
         row:SetScript("OnClick", function() menu:Hide(); ns.SelectPlan(nil) end)
         row.remove:Hide()
@@ -511,6 +528,7 @@ local function buildMenu()
         row.name:SetText(ns.ItemName(plan.itemID))
         local done = (plan.made or 0) >= plan.qty
         row.count:SetText(done and "|cff40ff40done|r" or ((plan.made or 0) .. "/" .. plan.qty))
+        row.time:SetText((not done and e.root) and (ns.Duration(e.root.time, true) .. " left") or "")
         row.sel:SetShown(plan.id == scope)
         row:SetScript("OnClick", function() menu:Hide(); ns.SelectPlan(plan.id) end)
         row.remove:SetScript("OnClick", function() ns.RemovePlan(plan.id) end)
@@ -666,6 +684,17 @@ local function build()
     t.value = W.Text(t, "GameFontHighlight"); t.value:SetPoint("BOTTOMLEFT", 6, 4); t.value:SetPoint("RIGHT", -4, 0)
     t.sub = W.Text(t, "GameFontDisableSmall", "RIGHT"); t.sub:SetPoint("TOPRIGHT", -6, -4)
     frame.tiles[i] = t
+    if i == 3 then
+      t:EnableMouse(true)
+      t:SetScript("OnEnter", function(self)
+        if not frame.profitTip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText("Profit", 1, 1, 1)
+        for _, l in ipairs(frame.profitTip) do GameTooltip:AddDoubleLine(l[1], l[2], 1, 0.82, 0, 1, 1, 1) end
+        GameTooltip:Show()
+      end)
+      t:SetScript("OnLeave", GameTooltip_Hide)
+    end
   end
   frame.profitText = frame.tiles[3].value
 
@@ -1010,6 +1039,21 @@ local function nodeTooltip(row)
   if n.saving then
     lines[#lines + 1] = { n.saving >= 0 and "Making saves" or "Making costs extra", ns.Money(math.abs(n.saving)) }
   end
+  if n.canMake and not n.isRoot then
+    local own = n.cast and n.crafts * n.cast
+    local text = own and ("%s (%d x %gs)"):format(ns.Duration(own, true), n.crafts, n.cast) or "?"
+    if own and n.makeTime and n.makeTime > own then
+      text = text .. " + parts " .. ns.Duration(n.makeTime - own, true)
+    elseif own and n.makeTime == nil and n.children and #n.children > 0 then
+      text = text .. " + parts ?"
+    end
+    lines[#lines + 1] = { n.choice == "make" and "Adds craft time" or "Making would add", text }
+    if n.saving then
+      lines[#lines + 1] = { "Making earns", ns.GoldPerHour(ns.Planner.Rate(n.saving, n.makeTime)) }
+    end
+    local without = ns.Planner.RateWithout(row.entry and row.entry.root, n)
+    if without then lines[#lines + 1] = { "Plan without it", ns.GoldPerHour(without) } end
+  end
   local r = n.canMake and n.choice == "make" and n.recipe
   if r and r.stations then lines[#lines + 1] = { "Made at", table.concat(r.stations, ", ") } end
   for _, tool in ipairs(r and r.tools or {}) do
@@ -1028,6 +1072,7 @@ local function nodeTooltip(row)
         lines[#lines + 1] = { "Making the parts", ns.SignedMoney(n.partsProfit) }
       end
     end
+    lines[#lines + 1] = { "Craft time", ns.Duration(n.time, true) .. " · " .. ns.GoldPerHour(ns.Planner.Rate(n.profit, n.time)) }
     lines[#lines + 1] = { "Profit", n.profit and ns.SignedMoney(n.profit) or "?" }
     if n.craftProfit and n.craftProfit < 0 then
       lines[#lines + 1] = "|cffff8040The final craft loses money: making the parts and selling them would earn "
@@ -1049,15 +1094,17 @@ function ns.BuildTreePage(page, width)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(14, 14)
     row.saving = W.Text(row, nil, "RIGHT"); row.saving:SetPoint("RIGHT", 0, 0); row.saving:SetWidth(68)
+    -- craft time: made parts, the plan's total on its top row, (+what making would add) when bought
+    row.time = W.Text(row, "GameFontHighlightSmall", "RIGHT"); row.time:SetPoint("RIGHT", row.saving, "LEFT", -6, 0); row.time:SetWidth(38)
     -- Buy | Make toggle: both choices visible, the current one lit
     row.make = W.FlatButton(row, "Make", 42, 16, "chipOff")
-    row.make:SetPoint("RIGHT", row.saving, "LEFT", -6, 0)
+    row.make:SetPoint("RIGHT", row.time, "LEFT", -6, 0)
     row.buy = W.FlatButton(row, "Buy", 36, 16, "chipOff")
     row.buy:SetPoint("RIGHT", row.make, "LEFT", 1, 0)
     row.need = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.need:SetPoint("RIGHT", row.buy, "LEFT", -6, 0); row.need:SetWidth(30)
     -- a plan's top row: its quantity in place of Buy | Make
     row.minus, row.qtyBox, row.plus = qtyStepper(row, function() return row.item and row.item.entry end)
-    row.plus:SetPoint("RIGHT", row.saving, "LEFT", -6, 0)
+    row.plus:SetPoint("RIGHT", row.time, "LEFT", -6, 0)
     row.qtyBox:SetPoint("RIGHT", row.plus, "LEFT", -2, 0)
     row.minus:SetPoint("RIGHT", row.qtyBox, "LEFT", -6, 0) -- the box's frame art overhangs on the left
     row.name = W.Text(row)
@@ -1115,6 +1162,13 @@ function ns.BuildTreePage(page, width)
       seg(row.make, "make", n.canMake)
     end
 
+    if n.isRoot or n.choice == "make" then
+      row.time:SetText(n.canMake and ns.Duration(n.time) or "")
+    elseif n.canMake then
+      row.time:SetText("|cff888888(+" .. ns.Duration(n.makeTime, true) .. ")|r")
+    else
+      row.time:SetText("")
+    end
     if n.isRoot then
       -- the final craft's own profit: the parts' gains show on their rows, the total in the header
       local p = n.craftProfit or n.profit

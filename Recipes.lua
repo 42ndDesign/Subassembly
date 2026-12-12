@@ -417,6 +417,26 @@ local function spellName(id)
   return GetSpellInfo and (GetSpellInfo(id))
 end
 
+-- A recipe's cast time in seconds, from the spell API, or nil when the client doesn't give one.
+-- Known times are cached for the session; misses aren't, so late-loading spell info still counts.
+-- Nothing is saved.
+local castCache = {}
+function ns.CastSeconds(recipeID)
+  if not recipeID then return nil end
+  local c = castCache[recipeID]
+  if c then return c end
+  local ms
+  if C_Spell and C_Spell.GetSpellInfo then
+    local info = C_Spell.GetSpellInfo(recipeID)
+    ms = type(info) == "table" and ns.plain(info.castTime) or nil
+  elseif GetSpellInfo then
+    ms = ns.plain((select(4, GetSpellInfo(recipeID))))
+  end
+  if type(ms) ~= "number" or ms < 0 then return nil end
+  castCache[recipeID] = ms / 1000
+  return ms / 1000
+end
+
 -- SkillUp keys characters as "Name-Server..."; we key by GUID. The current character maps
 -- through ForeverCore.CharacterKey(); others by first name, else a SkillUp-only record.
 local function ourKeyFor(skKey, currentSkKey)
