@@ -553,23 +553,28 @@ function Planner.Opportunities(ctx, recipes)
     if recipe.output then
       local total, chain, ok = 0, 0, true
       local chainParts = 0 -- craft time of the parts cheaper to make; nil when unknown
+      local ownParts = 0 -- craft time of the parts with no buy price (costed as made); nil when unknown
       for _, reagent in ipairs(recipe.reagents) do
         local c, t = unitCost(ctx, reagent[1], memo, { [recipe.output] = true })
         if not c then ok = false break end
-        total = total + (ctx.buyUnit(reagent[1], 1) or c) * reagent[2]
+        local buy = ctx.buyUnit(reagent[1], 1)
+        total = total + (buy or c) * reagent[2]
+        if not buy then
+          if ownParts and t then ownParts = ownParts + t * reagent[2] else ownParts = nil end
+        end
         chain = chain + c * reagent[2]
         if chainParts and t then chainParts = chainParts + t * reagent[2] else chainParts = nil end
       end
       local yield = ctx.yieldFor and ctx.yieldFor(recipeID, recipe)
         or ((recipe.yield and recipe.yield > 0) and recipe.yield or 1)
       local sell = ctx.sellUnit(recipe.output)
-      -- time per craft: the final craft alone (its parts bought, like cost); chainTime adds the
-      -- parts cheaper to make
+      -- time per craft: the final craft plus the craft time of parts with no buy price (the
+      -- Profit column costs those as made); chainTime adds every part cheaper to make
       local cast = ctx.castOf and ctx.castOf(recipeID)
       local row = { recipeID = recipeID, recipe = recipe, itemID = recipe.output,
         cost = ok and floor(total + 0.5) or nil, chainCost = ok and floor(chain + 0.5) or nil,
         sell = sell and floor(sell * yield) or nil,
-        time = cast, chainTime = (ok and cast and chainParts) and (cast + chainParts) or nil }
+        time = (ok and cast and ownParts) and (cast + ownParts) or nil, chainTime = (ok and cast and chainParts) and (cast + chainParts) or nil }
       if row.cost and row.sell then
         row.profit = row.sell - row.cost
         row.margin = row.cost > 0 and row.profit / row.cost or nil

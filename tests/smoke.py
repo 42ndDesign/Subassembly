@@ -290,6 +290,7 @@ check("unknown duration is ?", L("NS.Duration(nil, true)") == "?")
 check("gold per hour", L("NS.GoldPerHour(4870000, true)") == "487 g/hr", L("NS.GoldPerHour(4870000, true)"))
 check("gold per hour, short", L("NS.GoldPerHour(4870000, true, true)") == "487g/h", L("NS.GoldPerHour(4870000, true, true)"))
 check("negative gold per hour", L("NS.GoldPerHour(-1200000, true)") == "-120 g/hr", L("NS.GoldPerHour(-1200000, true)"))
+check("tiny loss rounds to 0 g/hr, not -0", L("NS.GoldPerHour(-3000, true)") == "0 g/hr", L("NS.GoldPerHour(-3000, true)"))
 check("unknown gold per hour", L("NS.GoldPerHour(nil, true)") == "? g/hr")
 
 print("Window")

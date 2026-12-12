@@ -1044,6 +1044,8 @@ local function nodeTooltip(row)
     local text = own and ("%s (%d x %gs)"):format(ns.Duration(own, true), n.crafts, n.cast) or "?"
     if own and n.makeTime and n.makeTime > own then
       text = text .. " + parts " .. ns.Duration(n.makeTime - own, true)
+    elseif own and n.makeTime == nil and n.children and #n.children > 0 then
+      text = text .. " + parts ?"
     end
     lines[#lines + 1] = { n.choice == "make" and "Adds craft time" or "Making would add", text }
     if n.saving then

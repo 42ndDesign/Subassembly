@@ -1,5 +1,7 @@
 """Offline tests for Subassembly's pure modules (Planner.lua, Gather.lua, Util.lua money formatting).
 
+Runs on lupa's Lua (5.4+), not WoW's 5.1: -0 and integer/float formatting differ; check those in game.
+
 Run: python3 tests/run.py   (needs `pip install lupa`)
 Uses the real Gnomish Universal Remote tree and the user's Auctionator prices from 2026-11-26.
 """
@@ -261,6 +263,21 @@ check("no castOf: opp still priced, no time", lua.eval("opp(opsX, 9269).profit")
   and lua.eval("opp(opsX, 9269).time") is None and lua.eval("opp(opsX, 9269).rate") is None
   and lua.eval("opp(opsX, 9269).chainTime") is None)
 check("UnitCost still one number", lua.eval("select('#', NS.Planner.UnitCost(ctx, BRONZE_BAR))") == 1)
+
+lua.execute("""
+local function without(...)
+  local p = {}
+  for k, v in pairs(PRICES) do p[k] = v end
+  for _, k in ipairs({...}) do p[k] = nil end
+  return p
+end
+opsU1 = NS.Planner.Opportunities(makeCtx(without(BRONZE_BAR)), R)
+opsU2 = NS.Planner.Opportunities(makeCtx(without(BRONZE_BAR, COPPER_BAR, TIN_BAR)), R)
+""")
+check("unpriced bronze: GUR time adds the bars' smelt (copper and tin bars are cheaper smelted from ore, 10 + 6 x 4.5 = 37)", lua.eval("opp(opsU1, 9269).time") == 37, lua.eval("opp(opsU1, 9269).time"))
+check("unpriced bronze, copper and tin bars: GUR time 10 + 6 x 4.5 = 37", lua.eval("opp(opsU2, 9269).time") == 37, lua.eval("opp(opsU2, 9269).time"))
+check("unpriced bars: GUR rate uses that time", lua.eval("opp(opsU2, 9269).rate") is not None
+  and lua.eval("opp(opsU2, 9269).rate") == lua.eval("NS.Planner.Rate(opp(opsU2, 9269).profit, 37)"))
 
 print("Final craft at a loss (Salt Shaker case)")
 # Shaker = 2 gizmos. Gizmos sell for 487 but cost ~360 to make, so the chain profits while the

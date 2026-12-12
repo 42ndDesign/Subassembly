@@ -54,6 +54,7 @@ function ns.GoldPerHour(copperPerHour, plainText, short)
   local unit = short and "g/h" or " g/hr"
   if copperPerHour == nil then return (plainText and "?" or "|cff888888?|r") .. unit end
   local g = copperPerHour >= 0 and math.floor(copperPerHour / 10000 + 0.5) or -math.floor(-copperPerHour / 10000 + 0.5)
+  if g == 0 then g = 0 end -- no "-0" on Lua 5.1
   local text = g .. unit
   if plainText then return text end
   return (g < 0 and "|cffff5050" or "|cffffd100") .. text .. "|r"

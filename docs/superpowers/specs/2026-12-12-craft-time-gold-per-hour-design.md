@@ -54,8 +54,8 @@ Derived (computed in UI from node fields, or as small Planner helpers so they ar
 - Plan without that part: `Rate(profit − saving, root.time − node.time)` (Make nodes only).
 - Any `nil` time input -> the rate is unknown (`?`).
 
-`Planner.Opportunities`: each row gets `time` = the recipe's own cast (its parts bought, the same mix
-as its Profit column), `rate = Rate(profit, time)`, and `chainTime` / `chainRate` for making the
+`Planner.Opportunities`: each row gets `time` = the recipe's own cast plus the craft time of parts with no buy price
+(which the Profit column costs as made), `rate = Rate(profit, time)`, and `chainTime` / `chainRate` for making the
 parts that are cheaper to make.
 
 ## Formatting (`Util.lua`)

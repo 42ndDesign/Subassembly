@@ -25,6 +25,7 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] Switch a made part to Buy: its time turns grey (+m:ss) and the plan's time drops by that much.
 - [ ] Profit tile: the corner shows **N g/hr**; hover shows Craft time and Margin. With a plan whose last craft loses, the corner still says **last craft loses**.
 - [ ] Plan menu: each unfinished plan shows **m:ss left**, All plans shows the sum, finished plans show none. Long plan names don't run into the time-left text.
+- Cast times come from `C_Spell.GetSpellInfo(id).castTime` (milliseconds). Confirmed on Forever 2026-12-13: smelts and cooking 3.0s, Whirring Bronze Gizmo 5.125s, Gnomish Universal Remote 12.5s; the global `GetSpellInfo` doesn't exist.
 - [ ] Opportunities: a **g/h** column, and **Gold/hr** sorts by it (unknown last). The tooltip shows the craft time and rate, and for "Making the parts too" its own time and rate. The header row (filter box, Unpriced, Sort, Margin / Profit / Gold/hr chips) fits without overlapping at the new width.
 - [ ] A recipe the client gives no cast time for shows **?** for its time and rate, and the plan's time and g/hr show **?** too (unless that part is bought).
 
