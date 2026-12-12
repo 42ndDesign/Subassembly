@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.10.0
 
+- **Public API for other add-ons.** `Subassembly.API.v1` lets other add-ons read what an item cost to craft (from the craft log), what it would cost to make now, its break-even price, craft history, usable recipes, plans, lists and Opportunities, and add plans and list items or open Subassembly's windows. Nothing it offers removes your data, and every write is announced in chat. Plans and list items another add-on adds say so in their tooltip ("Added by ..."). See [docs/API.md](https://github.com/42ndDesign/Subassembly/blob/main/docs/API.md).
+- **Live quotes price grouped auctions correctly.** When the Auction House grouped several identical auctions into one row, the quote divided their price by how many there were, so seven 14.40g auctions read as 2.06g each. Buying looked far cheaper than it was, and the Tree's Buy | Make choices and profit could disagree with Opportunities.
 - **Craft time and gold per hour.** The Tree has a **Time** column: how long the crafts for each made part take, from each recipe's cast time, and the plan's total on its top row. Bought parts that could be made show in grey what making them would add. Hover a part to see what making it earns per hour and what the whole plan would earn per hour if you bought it instead. The Profit tile shows the gold per hour of your plans (the margin moved into its tooltip), the plan menu shows each plan's time left, and Opportunities has a gold per hour column with a **Gold/hr** sort. Times count casts only, for what's left to make, the same way costs do; travel and Auction House time aren't included. The window is a little wider to make room.
 
 ## v0.9.1
