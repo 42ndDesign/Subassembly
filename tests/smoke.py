@@ -312,6 +312,11 @@ check("the plan's row shows its craft time", L(f"""(function() for _, t in ipair
 check("profit tile set", "+" in str(L("SubassemblyFrame.profitText:GetText()")), L("SubassemblyFrame.profitText:GetText()"))
 check("card: get materials when nothing is ready", L("NS.NextCard().headline") == "Get the materials", L("NS.NextCard().headline"))
 check("next card has a headline", L("SubassemblyFrame.card.headline:GetText()") not in (None, ""), L("SubassemblyFrame.card.headline:GetText()"))
+check("profit tile corner shows g/hr", "g/hr" in str(L("SubassemblyFrame.tiles[3].sub:GetText()")), L("SubassemblyFrame.tiles[3].sub:GetText()"))
+L("function() SubassemblyFrame.menu:Refresh() end")()
+plan_left = L("SubassemblyFrame.menu.rows[2].time:GetText()")
+check("menu: plan shows time left", plan_left == L("NS.Duration(NS.model.plans[1].root.time, true)") + " left", plan_left)
+check("menu: All plans shows the sum", L("SubassemblyFrame.menu.rows[1].time:GetText()") == plan_left, L("SubassemblyFrame.menu.rows[1].time:GetText()"))
 
 print("Profession window button")
 check("button on the profession window", L("SubassemblyProfessionsButton ~= nil and SubassemblyProfessionsButton._parent == ProfessionsFrame"))
