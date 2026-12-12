@@ -503,34 +503,47 @@ end
 -- all comes from making the parts would earn as much selling those parts.
 -- ---------------------------------------------------------------------------------------------
 
--- Cheapest cost per unit of itemID (memoised): min(buy, make per unit). nil when unknown.
+-- Cheapest cost per unit of itemID (memoised): min(buy, make per unit), and the craft time per
+-- unit that choice takes (0 when bought, nil when a cast time is unknown). nil when unpriced.
 local function unitCost(ctx, itemID, memo, visiting)
-  if memo[itemID] ~= nil then return memo[itemID] or nil end
+  local m = memo[itemID]
+  if m ~= nil then
+    if m then return m[1], m[2] end
+    return nil
+  end
   if visiting[itemID] then return nil end
   visiting[itemID] = true
   local best = ctx.buyUnit(itemID, 1)
+  local bestTime = best and 0 or nil
   for _, r in ipairs(ctx.recipesFor(itemID) or {}) do
-    local total, ok = 0, true
+    local total, time, ok = 0, 0, true
     for _, reagent in ipairs(r.recipe.reagents) do
-      local c = unitCost(ctx, reagent[1], memo, visiting)
+      local c, t = unitCost(ctx, reagent[1], memo, visiting)
       if not c then ok = false break end
       total = total + c * reagent[2]
+      if time and t then time = time + t * reagent[2] else time = nil end
     end
     if ok then
       local per = total / expectedOf(r)
-      if not best or per < best then best = per end
+      if not best or per < best then
+        best = per
+        local cast = ctx.castOf and ctx.castOf(r.recipeID)
+        bestTime = (cast and time) and (cast + time) / expectedOf(r) or nil
+      end
     end
   end
   visiting[itemID] = nil
-  memo[itemID] = best or false
-  return best
+  memo[itemID] = best and { best, bestTime } or false
+  return best, bestTime
 end
-Planner.UnitCost = function(ctx, itemID) return unitCost(ctx, itemID, {}, {}) end
+Planner.UnitCost = function(ctx, itemID) return (unitCost(ctx, itemID, {}, {})) end
 
 -- recipes = { [recipeID] = recipe } (the ones to rank). Returns rows sorted by profit per craft:
--- { recipeID=, recipe=, itemID=, cost=, sell=, profit=, margin=, chainCost=, chainProfit= }
--- (per craft = per yield). cost/profit: the final craft, parts at market price (cheapest make
--- when unpriced). chainCost/chainProfit: making whatever parts are cheaper to make.
+-- { recipeID=, recipe=, itemID=, cost=, sell=, profit=, margin=, chainCost=, chainProfit=,
+--   time=, rate=, chainTime=, chainRate= } (per craft = per yield; times in seconds, rates in
+-- copper per hour, nil when a cast time is unknown).
+-- cost/profit: the final craft, parts at market price (cheapest make when unpriced).
+-- chainCost/chainProfit: making whatever parts are cheaper to make.
 function Planner.Opportunities(ctx, recipes)
   local rows = {}
   for recipeID, recipe in pairs(recipes) do
@@ -539,22 +552,30 @@ function Planner.Opportunities(ctx, recipes)
     local memo = {}
     if recipe.output then
       local total, chain, ok = 0, 0, true
+      local chainParts = 0 -- craft time of the parts cheaper to make; nil when unknown
       for _, reagent in ipairs(recipe.reagents) do
-        local c = unitCost(ctx, reagent[1], memo, { [recipe.output] = true })
+        local c, t = unitCost(ctx, reagent[1], memo, { [recipe.output] = true })
         if not c then ok = false break end
         total = total + (ctx.buyUnit(reagent[1], 1) or c) * reagent[2]
         chain = chain + c * reagent[2]
+        if chainParts and t then chainParts = chainParts + t * reagent[2] else chainParts = nil end
       end
       local yield = ctx.yieldFor and ctx.yieldFor(recipeID, recipe)
         or ((recipe.yield and recipe.yield > 0) and recipe.yield or 1)
       local sell = ctx.sellUnit(recipe.output)
+      -- time per craft: the final craft alone (its parts bought, like cost); chainTime adds the
+      -- parts cheaper to make
+      local cast = ctx.castOf and ctx.castOf(recipeID)
       local row = { recipeID = recipeID, recipe = recipe, itemID = recipe.output,
         cost = ok and floor(total + 0.5) or nil, chainCost = ok and floor(chain + 0.5) or nil,
-        sell = sell and floor(sell * yield) or nil }
+        sell = sell and floor(sell * yield) or nil,
+        time = cast, chainTime = (ok and cast and chainParts) and (cast + chainParts) or nil }
       if row.cost and row.sell then
         row.profit = row.sell - row.cost
         row.margin = row.cost > 0 and row.profit / row.cost or nil
         row.chainProfit = row.sell - row.chainCost
+        row.rate = Planner.Rate(row.profit, row.time)
+        row.chainRate = Planner.Rate(row.chainProfit, row.chainTime)
       end
       rows[#rows + 1] = row
     end

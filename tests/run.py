@@ -245,6 +245,23 @@ check("GUR opp chain cost equals tree cost", lua.eval("ops[1].chainCost") == roo
 check("GUR opp cost equals the tree's final-craft cost", lua.eval("ops[1].cost") == root.craftCost, (lua.eval("ops[1].cost"), root.craftCost))
 check("tree: profit = final craft + parts", root.profit == root.craftProfit + root.partsProfit, (root.profit, root.craftProfit, root.partsProfit))
 
+lua.execute("""
+function opp(list, id) for _, r in ipairs(list) do if r.recipeID == id then return r end end end
+opsT = NS.Planner.Opportunities(ctx, R)
+ctxX2 = makeCtx(); ctxX2.castOf = nil
+opsX = NS.Planner.Opportunities(ctxX2, R)
+""")
+check("GUR opp time is its own cast (parts bought)", lua.eval("opp(opsT, 9269).time") == 10, lua.eval("opp(opsT, 9269).time"))
+check("GUR opp rate", lua.eval("opp(opsT, 9269).rate") == lua.eval("NS.Planner.Rate(opp(opsT, 9269).profit, 10)"))
+check("GUR chain time matches the tree (51)", lua.eval("opp(opsT, 9269).chainTime") == 51, lua.eval("opp(opsT, 9269).chainTime"))
+check("GUR chain rate", lua.eval("opp(opsT, 9269).chainRate") == lua.eval("NS.Planner.Rate(opp(opsT, 9269).chainProfit, 51)"))
+check("bronze opp: 3s, chain 9s", lua.eval("opp(opsT, 2659).time") == 3 and lua.eval("opp(opsT, 2659).chainTime") == 9,
+  (lua.eval("opp(opsT, 2659).time"), lua.eval("opp(opsT, 2659).chainTime")))
+check("no castOf: opp still priced, no time", lua.eval("opp(opsX, 9269).profit") is not None
+  and lua.eval("opp(opsX, 9269).time") is None and lua.eval("opp(opsX, 9269).rate") is None
+  and lua.eval("opp(opsX, 9269).chainTime") is None)
+check("UnitCost still one number", lua.eval("select('#', NS.Planner.UnitCost(ctx, BRONZE_BAR))") == 1)
+
 print("Final craft at a loss (Salt Shaker case)")
 # Shaker = 2 gizmos. Gizmos sell for 487 but cost ~360 to make, so the chain profits while the
 # last step (2 x 487 = 974 of parts -> sells 855) loses 119.
