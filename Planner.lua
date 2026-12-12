@@ -10,6 +10,7 @@
 --   yieldFor(recipeID, recipe) -> expected yield for Opportunities (optional)
 --   buyUnit(itemID, qty)     -> copper per unit, source ("AH"|"quote"|"vendor") or nil
 --   sellUnit(itemID)         -> copper per unit after the AH cut, or nil
+--   castOf(recipeID)         -> seconds one craft takes, or nil when unknown (optional)
 -- }
 -- recipe = { name=, output=itemID, yield=n, reagents={ {itemID, qty}, ... }, prof=key }
 local _, ns = ...

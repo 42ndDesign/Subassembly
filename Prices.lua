@@ -288,5 +288,6 @@ function ns.PlannerContext()
     yieldFor = function(recipeID, recipe) return ns.ExpectedYield(recipe, ns.CrafterFor(recipeID)) end,
     buyUnit = ns.BuyUnit,
     sellUnit = ns.SellUnit,
+    castOf = ns.CastSeconds,
   }
 end

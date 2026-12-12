@@ -183,6 +183,8 @@ RECIPES = {
     [2659] = { name="Smelt Bronze", out=2841, r={{2840,1},{3576,1}}, qty=2 },
   },
 }
+CASTS_MS = { [9269] = 10000, [3942] = 5000, [2657] = 3000, [3304] = 3000, [2659] = 3000 }
+C_Spell = { GetSpellInfo = function(id) local ms = CASTS_MS[id]; if ms then return { castTime = ms } end end }
 OPEN_PROF = nil
 crafted = {}
 C_TradeSkillUI = {
@@ -277,6 +279,18 @@ check("oil comes from the bank (5 there)", L("NS.model.alloc.grab[814]") == 4, L
 steps = L("#NS.model.steps")
 check("5 steps queued", steps == 5, steps)
 check("first step is mining", L("NS.model.steps[1].prof") == "Mining")
+
+print("Craft time")
+check("cast seconds from the spell API", L("NS.CastSeconds(2659)") == 3, L("NS.CastSeconds(2659)"))
+check("unknown spell has no cast time", L("NS.CastSeconds(12345)") is None)
+check("context carries castOf", L("NS.PlannerContext().castOf(9269)") == 10)
+for sec, text in ((0, "0:00"), (59, "0:59"), (60, "1:00"), (3599, "59:59"), (3600, "1:00:00"), (3725, "1:02:05")):
+    check(f"duration {sec} -> {text}", L(f"NS.Duration({sec}, true)") == text, L(f"NS.Duration({sec}, true)"))
+check("unknown duration is ?", L("NS.Duration(nil, true)") == "?")
+check("gold per hour", L("NS.GoldPerHour(4870000, true)") == "487 g/hr", L("NS.GoldPerHour(4870000, true)"))
+check("gold per hour, short", L("NS.GoldPerHour(4870000, true, true)") == "487g/h", L("NS.GoldPerHour(4870000, true, true)"))
+check("negative gold per hour", L("NS.GoldPerHour(-1200000, true)") == "-120 g/hr", L("NS.GoldPerHour(-1200000, true)"))
+check("unknown gold per hour", L("NS.GoldPerHour(nil, true)") == "? g/hr")
 
 print("Window")
 L("function() NS.ShowWindow(); FlushTimers() end")()
