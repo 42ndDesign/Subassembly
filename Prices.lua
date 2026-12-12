@@ -228,8 +228,10 @@ ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
   for i = 1, api.GetNumItemSearchResults(itemKey) do
     local r = api.GetItemSearchResultInfo(itemKey, i)
     if r and r.buyoutAmount and not (r.containsOwnerItem or r.containsAccountItem) then
+      -- identical auctions come grouped in one row: buyoutAmount is each one's price, quantity
+      -- how many (a 14.40g transporter row with quantity 7 is seven at 14.40g, not 2.06g each)
       local n = math.max(1, r.quantity or 1)
-      listings[#listings + 1] = { unit = r.buyoutAmount / n, quantity = n }
+      listings[#listings + 1] = { unit = r.buyoutAmount, quantity = n }
     end
   end
   table.sort(listings, function(a, b) return a.unit < b.unit end)
