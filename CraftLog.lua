@@ -68,6 +68,7 @@ ns.On("TRADE_SKILL_ITEM_CRAFTED_RESULT", function(data)
     else
       o.entry.n, o.entry.y = qty, "result"
     end
+    ns.Fire("SUB_CRAFT_LOGGED", o.entry) -- the count changed: listeners refresh
   end
 end)
 
@@ -152,8 +153,8 @@ local function entryCost(e)
   return total, how
 end
 
--- The last batch of itemID: cost each, when, and how it was priced ("then"/"now"), or nil.
-function ns.LastCrafted(itemID)
+-- byOutput, built on first use (append keeps it current; trimming the log resets it).
+local function outputIndex()
   if not byOutput then
     byOutput = {}
     for _, e in ipairs(log()) do
@@ -164,7 +165,12 @@ function ns.LastCrafted(itemID)
       end
     end
   end
-  local list = byOutput[itemID]
+  return byOutput
+end
+
+-- The last batch of itemID: cost each, when, and how it was priced ("then"/"now"), or nil.
+function ns.LastCrafted(itemID)
+  local list = outputIndex()[itemID]
   local last = list and list[#list]
   if not last then return nil end
   local cost, made, how, t = 0, 0, "then", last.t
@@ -177,6 +183,27 @@ function ns.LastCrafted(itemID)
     if h == "now" then how = "now" end
   end
   return made > 0 and cost / made or nil, last.t, how
+end
+
+-- Average cost each of itemID: over the last 30 days of crafts, else all time. Crafts that
+-- can't be priced are left out. Walks the item's entries on every call (no cache): costs use
+-- today's prices for unrecorded reagents, the window moves, and result counts get corrected.
+-- Returns each, "30 days" | "all time"; nil when nothing could be priced.
+function ns.AvgCrafted(itemID)
+  local list = outputIndex()[itemID]
+  if not list then return nil end
+  local cutoff = time() - RECENT
+  local sumAll, nAll, sumRecent, nRecent = 0, 0, 0, 0
+  for _, e in ipairs(list) do
+    local cost = entryCost(e)
+    if cost then
+      local n = e.n or 1
+      sumAll, nAll = sumAll + cost, nAll + n
+      if e.t >= cutoff then sumRecent, nRecent = sumRecent + cost, nRecent + n end
+    end
+  end
+  if nRecent > 0 then return sumRecent / nRecent, "30 days" end
+  if nAll > 0 then return sumAll / nAll, "all time" end
 end
 
 -- Crafted items, most recently made first: { {itemID=, made=, recent=, last=}, ... }

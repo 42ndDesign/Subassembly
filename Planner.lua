@@ -538,8 +538,47 @@ local function unitCost(ctx, itemID, memo, visiting)
 end
 Planner.UnitCost = function(ctx, itemID) return (unitCost(ctx, itemID, {}, {})) end
 
+-- One recipe's reagent cost per craft: `total` with each part at market price (its cheapest
+-- make when unpriced) and `chain` with each part at its cheapest of buy or make. nil when a
+-- part can't be priced. The output is cut out of the search (transmute loops), with a fresh
+-- memo per recipe: costs found while this output is cut out would be wrong for others.
+-- Also returns the craft time of the parts with no buy price (costed as made) and of every part
+-- cheaper to make, each nil when a time is unknown.
+local function recipeCosts(ctx, recipe)
+  local memo, cut = {}, { [recipe.output] = true }
+  local total, chain = 0, 0
+  local ownParts, chainParts = 0, 0
+  for _, reagent in ipairs(recipe.reagents) do
+    local c, t = unitCost(ctx, reagent[1], memo, cut)
+    if not c then return nil end
+    local buy = ctx.buyUnit(reagent[1], 1)
+    total = total + (buy or c) * reagent[2]
+    if not buy then
+      if ownParts and t then ownParts = ownParts + t * reagent[2] else ownParts = nil end
+    end
+    chain = chain + c * reagent[2]
+    if chainParts and t then chainParts = chainParts + t * reagent[2] else chainParts = nil end
+  end
+  return total, chain, ownParts, chainParts
+end
+
+-- Cheapest cost per unit to make itemID now (it must be made; its parts at their cheapest of
+-- buy or make), by expected yield, and that recipe. nil when no usable recipe can be priced.
+function Planner.MakeCost(ctx, itemID)
+  local best, bestID
+  for _, r in ipairs(ctx.recipesFor(itemID) or {}) do
+    local _, chain = recipeCosts(ctx, r.recipe)
+    if chain then
+      local per = chain / expectedOf(r)
+      if not best or per < best then best, bestID = per, r.recipeID end
+    end
+  end
+  return best, bestID
+end
+
+
 -- recipes = { [recipeID] = recipe } (the ones to rank). Returns rows sorted by profit per craft:
--- { recipeID=, recipe=, itemID=, cost=, sell=, profit=, margin=, chainCost=, chainProfit=,
+-- { recipeID=, recipe=, itemID=, yield=, cost=, sell=, profit=, margin=, chainCost=, chainProfit=,
 --   time=, rate=, chainTime=, chainRate= } (per craft = per yield; times in seconds, rates in
 -- copper per hour, nil when a cast time is unknown).
 -- cost/profit: the final craft, parts at market price (cheapest make when unpriced).
@@ -547,31 +586,16 @@ Planner.UnitCost = function(ctx, itemID) return (unitCost(ctx, itemID, {}, {})) 
 function Planner.Opportunities(ctx, recipes)
   local rows = {}
   for recipeID, recipe in pairs(recipes) do
-    -- a fresh memo per recipe: costs found while this output is cut out of the search would be
-    -- wrong for other recipes (transmute loops)
-    local memo = {}
     if recipe.output then
-      local total, chain, ok = 0, 0, true
-      local chainParts = 0 -- craft time of the parts cheaper to make; nil when unknown
-      local ownParts = 0 -- craft time of the parts with no buy price (costed as made); nil when unknown
-      for _, reagent in ipairs(recipe.reagents) do
-        local c, t = unitCost(ctx, reagent[1], memo, { [recipe.output] = true })
-        if not c then ok = false break end
-        local buy = ctx.buyUnit(reagent[1], 1)
-        total = total + (buy or c) * reagent[2]
-        if not buy then
-          if ownParts and t then ownParts = ownParts + t * reagent[2] else ownParts = nil end
-        end
-        chain = chain + c * reagent[2]
-        if chainParts and t then chainParts = chainParts + t * reagent[2] else chainParts = nil end
-      end
+      local total, chain, ownParts, chainParts = recipeCosts(ctx, recipe)
+      local ok = total ~= nil
       local yield = ctx.yieldFor and ctx.yieldFor(recipeID, recipe)
         or ((recipe.yield and recipe.yield > 0) and recipe.yield or 1)
       local sell = ctx.sellUnit(recipe.output)
       -- time per craft: the final craft plus the craft time of parts with no buy price (the
       -- Profit column costs those as made); chainTime adds every part cheaper to make
       local cast = ctx.castOf and ctx.castOf(recipeID)
-      local row = { recipeID = recipeID, recipe = recipe, itemID = recipe.output,
+      local row = { recipeID = recipeID, recipe = recipe, itemID = recipe.output, yield = yield,
         cost = ok and floor(total + 0.5) or nil, chainCost = ok and floor(chain + 0.5) or nil,
         sell = sell and floor(sell * yield) or nil,
         time = (ok and cast and ownParts) and (cast + ownParts) or nil, chainTime = (ok and cast and chainParts) and (cast + chainParts) or nil }

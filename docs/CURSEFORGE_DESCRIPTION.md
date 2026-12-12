@@ -105,6 +105,12 @@ You need one price addon. The rest are optional.
 | `/sub status` | Print the price source, recipes and crafting mode it sees |
 | `/sub options` | Settings |
 
+## For addon authors
+
+Subassembly has a public API: what an item cost to craft (from the craft log), what it costs to
+make now, craft history, recipes, plans and lists, plus calls to add plans and list items. Look
+for `Subassembly.API.v1`. See the [API reference](https://github.com/42ndDesign/Subassembly/blob/main/docs/API.md).
+
 ## Good to know
 
 - One press per batch. Forever only lets addons craft from a key press or click, so Subassembly
