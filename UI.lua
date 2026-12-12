@@ -6,7 +6,7 @@ local _, ns = ...
 local W = ns.W
 local unpack = unpack or table.unpack
 
-local WIDTH, HEIGHT = 420, 640
+local WIDTH, HEIGHT = 464, 640
 local PAD = 10
 local INNER = WIDTH - 2 * PAD
 local frame, tabs, pages, current = nil, {}, {}, nil
@@ -1010,6 +1010,19 @@ local function nodeTooltip(row)
   if n.saving then
     lines[#lines + 1] = { n.saving >= 0 and "Making saves" or "Making costs extra", ns.Money(math.abs(n.saving)) }
   end
+  if n.canMake and not n.isRoot then
+    local own = n.cast and n.crafts * n.cast
+    local text = own and ("%s (%d x %gs)"):format(ns.Duration(own, true), n.crafts, n.cast) or "?"
+    if own and n.makeTime and n.makeTime > own then
+      text = text .. " + parts " .. ns.Duration(n.makeTime - own, true)
+    end
+    lines[#lines + 1] = { n.choice == "make" and "Adds craft time" or "Making would add", text }
+    if n.saving then
+      lines[#lines + 1] = { "Making earns", ns.GoldPerHour(ns.Planner.Rate(n.saving, n.makeTime)) }
+    end
+    local without = ns.Planner.RateWithout(row.entry and row.entry.root, n)
+    if without then lines[#lines + 1] = { "Plan without it", ns.GoldPerHour(without) } end
+  end
   local r = n.canMake and n.choice == "make" and n.recipe
   if r and r.stations then lines[#lines + 1] = { "Made at", table.concat(r.stations, ", ") } end
   for _, tool in ipairs(r and r.tools or {}) do
@@ -1028,6 +1041,7 @@ local function nodeTooltip(row)
         lines[#lines + 1] = { "Making the parts", ns.SignedMoney(n.partsProfit) }
       end
     end
+    lines[#lines + 1] = { "Craft time", ns.Duration(n.time, true) .. " · " .. ns.GoldPerHour(ns.Planner.Rate(n.profit, n.time)) }
     lines[#lines + 1] = { "Profit", n.profit and ns.SignedMoney(n.profit) or "?" }
     if n.craftProfit and n.craftProfit < 0 then
       lines[#lines + 1] = "|cffff8040The final craft loses money: making the parts and selling them would earn "
@@ -1049,15 +1063,17 @@ function ns.BuildTreePage(page, width)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(14, 14)
     row.saving = W.Text(row, nil, "RIGHT"); row.saving:SetPoint("RIGHT", 0, 0); row.saving:SetWidth(68)
+    -- craft time: made parts, the plan's total on its top row, (+what making would add) when bought
+    row.time = W.Text(row, "GameFontHighlightSmall", "RIGHT"); row.time:SetPoint("RIGHT", row.saving, "LEFT", -6, 0); row.time:SetWidth(38)
     -- Buy | Make toggle: both choices visible, the current one lit
     row.make = W.FlatButton(row, "Make", 42, 16, "chipOff")
-    row.make:SetPoint("RIGHT", row.saving, "LEFT", -6, 0)
+    row.make:SetPoint("RIGHT", row.time, "LEFT", -6, 0)
     row.buy = W.FlatButton(row, "Buy", 36, 16, "chipOff")
     row.buy:SetPoint("RIGHT", row.make, "LEFT", 1, 0)
     row.need = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.need:SetPoint("RIGHT", row.buy, "LEFT", -6, 0); row.need:SetWidth(30)
     -- a plan's top row: its quantity in place of Buy | Make
     row.minus, row.qtyBox, row.plus = qtyStepper(row, function() return row.item and row.item.entry end)
-    row.plus:SetPoint("RIGHT", row.saving, "LEFT", -6, 0)
+    row.plus:SetPoint("RIGHT", row.time, "LEFT", -6, 0)
     row.qtyBox:SetPoint("RIGHT", row.plus, "LEFT", -2, 0)
     row.minus:SetPoint("RIGHT", row.qtyBox, "LEFT", -6, 0) -- the box's frame art overhangs on the left
     row.name = W.Text(row)
@@ -1115,6 +1131,13 @@ function ns.BuildTreePage(page, width)
       seg(row.make, "make", n.canMake)
     end
 
+    if n.isRoot or n.choice == "make" then
+      row.time:SetText(n.canMake and ns.Duration(n.time) or "")
+    elseif n.canMake then
+      row.time:SetText("|cff888888(+" .. ns.Duration(n.makeTime, true) .. ")|r")
+    else
+      row.time:SetText("")
+    end
     if n.isRoot then
       -- the final craft's own profit: the parts' gains show on their rows, the total in the header
       local p = n.craftProfit or n.profit

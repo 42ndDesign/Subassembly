@@ -298,6 +298,17 @@ check("window exists", L("SubassemblyFrame ~= nil"))
 for tab in ("Tree", "Shopping", "Queue", "Opportunities", "Lists"):
     L(f"function() NS.SelectTab('{tab}') end")()
 check("tabs render without errors", True)
+L("function() NS.SelectTab('Tree'); NS.RefreshWindow() end")()
+root_time = L("NS.Duration(NS.model.plans[1].root.time, true)")
+check("root time known in the smoke session", root_time != "?", root_time)
+L("""function()
+  TREE_TIMES = {}
+  for _, f in ipairs(ALLFRAMES()) do
+    if f._kind == "FontString" and f._parent and f._parent.time == f then TREE_TIMES[#TREE_TIMES + 1] = f:GetText() end
+  end
+end""")()
+check("tree rows have a time cell", L("#TREE_TIMES") > 0)
+check("the plan's row shows its craft time", L(f"""(function() for _, t in ipairs(TREE_TIMES) do if t == "{root_time}" then return true end end return false end)()"""))
 check("profit tile set", "+" in str(L("SubassemblyFrame.profitText:GetText()")), L("SubassemblyFrame.profitText:GetText()"))
 check("card: get materials when nothing is ready", L("NS.NextCard().headline") == "Get the materials", L("NS.NextCard().headline"))
 check("next card has a headline", L("SubassemblyFrame.card.headline:GetText()") not in (None, ""), L("SubassemblyFrame.card.headline:GetText()"))
