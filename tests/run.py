@@ -35,6 +35,7 @@ for id, r in pairs(R) do BY_OUTPUT[r.output] = BY_OUTPUT[r.output] or {}; table.
 
 PRICES = { [COPPER_BAR]=160, [BRONZE_BAR]=195, [GIZMO]=487, [GUR]=9700,
            [COPPER_ORE]=150, [TIN_ORE]=120, [TIN_BAR]=140, [WOOL]=60, [OIL]=300, [TIGER]=250, [MALA]=200 }
+CASTS = { [2657] = 3, [3304] = 3, [2659] = 3, [3942] = 5, [9269] = 10 }
 
 function makeCtx(prices)
   prices = prices or PRICES
@@ -42,6 +43,7 @@ function makeCtx(prices)
     recipesFor = function(id) return BY_OUTPUT[id] or {} end,
     buyUnit = function(id) local p = prices[id]; if p then return p, "AH" end end,
     sellUnit = function(id) local p = prices[id]; if p then return math.floor(p * 0.95) end end,
+    castOf = function(id) return CASTS[id] end,
   }
 end
 """)
@@ -92,6 +94,46 @@ check("leftover credit 195", lua.eval("root3.make.leftoverCredit") == 195, lua.e
 print("Unpriced")
 lua.execute("p = {}; for k, v in pairs(PRICES) do p[k] = v end; p[OIL] = nil; ctxU = makeCtx(p); rootU = NS.Planner.BuildTree(ctxU, { itemID = GUR, qty = 1 })")
 check("missing oil price makes root incomplete", lua.eval("rootU.cost") is None)
+
+print("Craft time")
+# GUR 10s; bronze: 3 smelts (9) + copper 3 smelts (9) + tin 3 smelts (9) = 27;
+# gizmo: 5 + bronze 1 smelt (3) + copper 3 + tin 3 = 14; oil/tiger/mala bought (0)
+lua.execute("""
+function child(node, id) for _, c in ipairs(node.children) do if c.itemID == id then return c end end end
+rootT = NS.Planner.BuildTree(ctx, { itemID = GUR, qty = 1, overrides = {} })
+""")
+check("root craft time 51s", lua.eval("rootT.time") == 51, lua.eval("rootT.time"))
+check("bronze branch 27s", lua.eval("child(rootT, BRONZE_BAR).time") == 27, lua.eval("child(rootT, BRONZE_BAR).time"))
+check("gizmo branch 14s", lua.eval("child(rootT, GIZMO).time") == 14, lua.eval("child(rootT, GIZMO).time"))
+check("bought oil takes no time", lua.eval("child(rootT, OIL).time") == 0)
+check("oil can't be made: no make time", lua.eval("child(rootT, OIL).makeTime") is None)
+check("bronze cast recorded", lua.eval("child(rootT, BRONZE_BAR).cast") == 3)
+lua.execute("rootB = NS.Planner.BuildTree(ctx, { itemID = GUR, qty = 1, overrides = { [COPPER_BAR] = 'buy' } })")
+check("bought copper: time 0", lua.eval("child(child(rootB, BRONZE_BAR), COPPER_BAR).time") == 0)
+check("bought copper: make time still 9", lua.eval("child(child(rootB, BRONZE_BAR), COPPER_BAR).makeTime") == 9)
+check("buying copper saves 12s (9 + 3)", lua.eval("rootB.time") == 39, lua.eval("rootB.time"))
+lua.execute("""
+CASTS_NO_TIN = {}; for k, v in pairs(CASTS) do CASTS_NO_TIN[k] = v end; CASTS_NO_TIN[3304] = nil
+ctxN = makeCtx(); ctxN.castOf = function(id) return CASTS_NO_TIN[id] end
+rootN = NS.Planner.BuildTree(ctxN, { itemID = GUR, qty = 1, overrides = {} })
+rootN2 = NS.Planner.BuildTree(ctxN, { itemID = GUR, qty = 1, overrides = { [TIN_BAR] = 'buy' } })
+""")
+check("unknown tin cast: root time unknown", lua.eval("rootN.time") is None)
+check("unknown tin cast: bronze time unknown", lua.eval("child(rootN, BRONZE_BAR).time") is None)
+check("tin bought: root time known again (39)", lua.eval("rootN2.time") == 39, lua.eval("rootN2.time"))
+lua.execute("ctxX = makeCtx(); ctxX.castOf = nil; rootX = NS.Planner.BuildTree(ctxX, { itemID = GUR, qty = 1 })")
+check("no castOf: tree still builds, time unknown", lua.eval("rootX.cost") is not None and lua.eval("rootX.time") is None)
+
+print("Gold per hour")
+check("rate = copper * 3600 / seconds", lua.eval("NS.Planner.Rate(rootT.profit, rootT.time)") == lua.eval("rootT.profit * 3600 / 51"))
+check("rate of unknown time is nil", lua.eval("NS.Planner.Rate(100, nil)") is None)
+check("rate of zero time is nil", lua.eval("NS.Planner.Rate(100, 0)") is None)
+check("rate of unknown gold is nil", lua.eval("NS.Planner.Rate(nil, 10)") is None)
+check("plan without bronze making",
+  lua.eval("NS.Planner.RateWithout(rootT, child(rootT, BRONZE_BAR))")
+  == lua.eval("NS.Planner.Rate(rootT.profit - child(rootT, BRONZE_BAR).saving, rootT.time - 27)"))
+check("no 'without' for the root", lua.eval("NS.Planner.RateWithout(rootT, rootT)") is None)
+check("no 'without' for a bought part", lua.eval("NS.Planner.RateWithout(rootT, child(rootT, OIL))") is None)
 
 print("Allocation")
 lua.execute("""

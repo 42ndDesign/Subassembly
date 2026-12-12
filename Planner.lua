@@ -67,11 +67,17 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot, 
       local option = { recipeID = r.recipeID, recipe = recipe, crafter = r.crafter,
         yield = yield, expectedYield = expectedOf(r), crafts = crafts, children = {} }
       local total, complete = 0, true
+      local partsTime = 0 -- nil once a part's time is unknown
       for _, reagent in ipairs(recipe.reagents) do
         local child = buildNode(ctx, reagent[1], reagent[2] * crafts, overrides, ancestors, depth + 1, false, pins)
         option.children[#option.children + 1] = child
         if child.cost == nil then complete = false else total = total + child.cost end
+        if partsTime and child.time then partsTime = partsTime + child.time else partsTime = nil end
       end
+      -- craft time: this recipe's casts plus the parts made for it (bought parts take none)
+      local cast = ctx.castOf and ctx.castOf(r.recipeID)
+      option.cast = cast
+      option.time = (cast and partsTime) and (crafts * cast + partsTime) or nil
       option.leftover = crafts * yield - qty
       if option.leftover > 0 and unit then
         option.leftoverCredit = floor(option.leftover * unit)
@@ -92,6 +98,8 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot, 
   node.canMake = best ~= nil
   node.canBuy = unit ~= nil
   node.makeTotal = best and best.makeTotal
+  node.makeTime = best and best.time
+  node.cast = best and best.cast
   if best then
     node.recipeID, node.recipe, node.crafter = best.recipeID, best.recipe, best.crafter
     node.crafts, node.yield, node.children = best.crafts, best.yield, best.children
@@ -135,6 +143,8 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot, 
 
   if choice == "make" then node.cost = node.makeTotal else node.cost = node.buyTotal end
   node.incomplete = node.cost == nil
+  -- craft time this choice takes: nil when a cast time is unknown, 0 when bought
+  if choice == "make" then node.time = node.makeTime else node.time = 0 end
   return node
 end
 
@@ -173,6 +183,21 @@ function Planner.BuildTree(ctx, plan)
     end
   end
   return root
+end
+
+-- Copper per hour for `copper` earned over `seconds` of crafting. nil when either is unknown
+-- or there's no crafting time.
+function Planner.Rate(copper, seconds)
+  if copper == nil or seconds == nil or seconds <= 0 then return nil end
+  return copper * 3600 / seconds
+end
+
+-- The plan's rate if this part were bought instead of made: its saving comes off the profit and
+-- its craft time off the plan's. nil for the root, bought parts and unknowns.
+function Planner.RateWithout(root, node)
+  if not root or node.isRoot or node.choice ~= "make" then return nil end
+  if root.profit == nil or node.saving == nil or root.time == nil or node.time == nil then return nil end
+  return Planner.Rate(root.profit - node.saving, root.time - node.time)
 end
 
 -- Saves the tree's automatic choices in plan.auto, for the next BuildTree. Only parts that can
