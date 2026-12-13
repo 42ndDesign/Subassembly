@@ -66,3 +66,6 @@ read_globals = {
   -- `local unpack = unpack or table.unpack` (5.1 has no table.unpack; the fallback is for lupa)
   table = { fields = { "unpack" } },
 }
+
+-- addon-ci's smoke test runs tests/smoke_setup.lua with the fake client as `AddonCI`.
+files["tests/smoke_setup.lua"] = { read_globals = { "AddonCI" } }
