@@ -68,4 +68,4 @@ read_globals = {
 }
 
 -- addon-ci's smoke test runs tests/smoke_setup.lua with the fake client as `AddonCI`.
-files["tests/smoke_setup.lua"] = { read_globals = { "AddonCI" } }
+files["tests/smoke_setup.lua"] = { globals = { "AddonCI" } }
