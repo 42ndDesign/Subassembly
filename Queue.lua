@@ -3,7 +3,7 @@
 -- otherwise the press crafts the whole batch you can make right now. Forever needs a press per
 -- batch, because CraftRecipe only works from a key or button press. Also counts finished items
 -- toward their plans.
-local ADDON, ns = ...
+local _, ns = ...
 
 local C = C_TradeSkillUI
 

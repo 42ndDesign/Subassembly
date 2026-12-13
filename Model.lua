@@ -118,7 +118,7 @@ end
 
 -- Tools: a step of yours that needs one you aren't carrying can't be crafted. Each missing tool
 -- is fetched once (mailbox, then bank, then on its way) or bought, never multiplied by crafts.
-function ns.PlanTools(model, bags)
+function ns.PlanTools(model, _bags)
   local alloc, seen = model.alloc, {}
   model.tools = {}
   local mail, incoming = ns.MailCounts and ns.MailCounts(true) or {}, ns.IncomingCounts and ns.IncomingCounts() or {}
