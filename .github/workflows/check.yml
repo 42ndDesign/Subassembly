@@ -1,0 +1,20 @@
+name: Check
+
+# Lint and smoke-test the addon on every push and pull request (shared checks
+# from 42ndDesign/addon-ci), plus this addon's own offline tests (lupa). The
+# release workflow calls this too, so a broken build is never uploaded.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: 42ndDesign/addon-ci/.github/workflows/check.yml@v1
+    with:
+      pip-packages: lupa
+      test-command: python3 tests/run.py && python3 tests/smoke.py && python3 tests/api.py
