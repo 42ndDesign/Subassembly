@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The Tree's top row shows the whole plan's profit**, parts included, the same figure the Profit tile adds up. Before, it showed only the final craft with its parts at market price, so a plan could read as a loss there while the Profit tile and the rows below it showed a gain. The orange **!** still marks a plan whose final craft loses on its own, and hovering the row still breaks it down into the final craft and what making the parts adds.
+
 ## v0.10.0
 
 - **Public API for other add-ons.** `Subassembly.API.v1` lets other add-ons read what an item cost to craft (from the craft log), what it would cost to make now, its break-even price, craft history, usable recipes, plans, lists and Opportunities, and add plans and list items or open Subassembly's windows. Nothing it offers removes your data, and every write is announced in chat. Plans and list items another add-on adds say so in their tooltip ("Added by ..."). See [docs/API.md](https://github.com/42ndDesign/Subassembly/blob/main/docs/API.md).

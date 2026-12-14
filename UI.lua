@@ -1091,7 +1091,7 @@ local function nodeTooltip(row)
 end
 
 function ns.BuildTreePage(page, width)
-  page.hint = "Click Buy or Make to switch a part. Hover for prices. Top row: the final craft's own profit."
+  page.hint = "Click Buy or Make to switch a part. Hover for prices. Top row: the plan's profit, ! if its last craft loses."
   local tree = W.List(page, 20, 17, width, function(row)
     row.toggle = CreateFrame("Button", nil, row)
     row.toggle:SetSize(12, 14)
@@ -1176,9 +1176,9 @@ function ns.BuildTreePage(page, width)
       row.time:SetText("")
     end
     if n.isRoot then
-      -- the final craft's own profit: the parts' gains show on their rows, the total in the header
-      local p = n.craftProfit or n.profit
-      row.saving:SetText(p and ((n.craftProfit and n.craftProfit < 0 and "|cffff8040!|r " or "") .. ns.SignedMoney(p)) or "")
+      -- the whole plan's profit, parts included; ! when the final craft on its own loses
+      local flag = n.craftProfit and n.craftProfit < 0 and "|cffff8040!|r " or ""
+      row.saving:SetText(n.profit and (flag .. ns.SignedMoney(n.profit)) or "")
     else
       row.saving:SetText(n.saving and n.choice == "make" and ns.SignedMoney(n.saving) or "")
     end
