@@ -494,6 +494,27 @@ L("""function()
 end""")()
 check("a refresh doesn't overwrite what you're typing", str(L("TYPED")) == "3", L("TYPED"))
 check("Escape puts it back", L("REMOTE.qty") == 1 and str(L("ROOTROW(REMOTE).qtyBox:GetText()")) == "1", (L("REMOTE.qty"), L("ROOTROW(REMOTE).qtyBox:GetText()")))
+
+print("Tree: the top row shows the whole plan's profit")
+L("""function()
+  function ENTRYOF(plan) for _, e in ipairs(NS.model.plans) do if e.plan.id == plan.id then return e end end end
+  function ROOTPROFIT(plan) return ROOTROW(plan).saving:GetText() end
+end""")()
+remote_root = "ENTRYOF(REMOTE).root"
+check("top row: the plan's profit, parts included",
+      str(L("ROOTPROFIT(REMOTE)")) == str(L(f"NS.SignedMoney({remote_root}.profit)")),
+      (L("ROOTPROFIT(REMOTE)"), L(f"NS.SignedMoney({remote_root}.profit)"), L(f"{remote_root}.craftProfit")))
+check("top row: no ! while the final craft pays", L(f"{remote_root}.craftProfit") >= 0 and "!" not in str(L("ROOTPROFIT(REMOTE)")),
+      (L(f"{remote_root}.craftProfit"), L("ROOTPROFIT(REMOTE)")))
+# a final craft that loses while the plan as a whole still earns (the Ultrasafe Transporter case)
+L(f"""function()
+  local r = {remote_root}
+  r.craftProfit = -500; r.partsProfit = r.profit + 500
+  TREELIST:SetData(TREELIST.data)
+end""")()
+check("top row: ! when the final craft loses, still the plan's profit",
+      str(L("ROOTPROFIT(REMOTE)")).startswith("|cffff8040!|r ") and str(L("ROOTPROFIT(REMOTE)")).endswith(str(L(f"NS.SignedMoney({remote_root}.profit)"))),
+      L("ROOTPROFIT(REMOTE)"))
 L("function() NS.char.plans = {}; NS.Recalc() end")()
 
 print("Minimap button")

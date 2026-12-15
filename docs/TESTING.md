@@ -22,6 +22,7 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] The window is a little wider (464 px) and still docks beside the profession window and the AH with no overlap.
 - [ ] Tree: a **Time** column between Buy | Make and the saving. Made parts show their craft time (their casts plus the parts made for them); the plan's top row shows the plan's total; bought parts that could be made show a grey **(+m:ss)**; parts with no recipe show nothing. Nothing overlaps the quantity box on the top row. A plan over an hour shows its h:mm:ss time, and a bought part its grey (+h:mm:ss), without being cut off in the 38 px Time column.
 - [ ] Hover a made part: **Adds craft time** (crafts x cast, + parts), **Making earns N g/hr**, **Plan without it N g/hr**. Hover a bought part with a recipe: **Making would add**. Hover the top row: **Craft time m:ss · N g/hr**.
+- [ ] Tree: each plan's top row shows the plan's profit, matching its **Profit** line in the tooltip. A plan whose final craft loses but whose parts make up for it shows an orange **!** before a green profit; its tooltip's **Final craft** is negative.
 - [ ] Switch a made part to Buy: its time turns grey (+m:ss) and the plan's time drops by that much.
 - [ ] Profit tile: the corner shows **N g/hr**; hover shows Craft time and Margin. With a plan whose last craft loses, the corner still says **last craft loses**.
 - [ ] Plan menu: each unfinished plan shows **m:ss left**, All plans shows the sum, finished plans show none. Long plan names don't run into the time-left text.
