@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.10.1
 
 - **The Tree's top row shows the whole plan's profit**, parts included, the same figure the Profit tile adds up. Before, it showed only the final craft with its parts at market price, so a plan could read as a loss there while the Profit tile and the rows below it showed a gain. The orange **!** still marks a plan whose final craft loses on its own, and hovering the row still breaks it down into the final craft and what making the parts adds.
 
