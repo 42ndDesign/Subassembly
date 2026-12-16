@@ -1,5 +1,9 @@
 # Subassembly roadmap (proposed 2026-12-15, at v0.10.1)
 
+**Status, 2026-12-16 (at v0.10.3):** v0.10.2 is shipped. v0.10.3 went out as the LuaLS type
+check (no change in game), so "steady counts" moves to v0.10.4. Shipped items are marked
+**Done** below.
+
 A proposal, not a commitment. It comes from a read of the whole addon, a survey of the other
 add-ons installed on the Forever client, research into the client's limits, and a comparison with
 crafting add-ons from Classic and retail. Each item says where in the code it comes from, so it can
@@ -20,7 +24,7 @@ rated in the table under Releases. Each release is small enough to ship on its o
 | `SearchForItemKeys` takes up to 100 item keys in one throttled call and returns each one's lowest price and total quantity | Could price a whole plan in one or two calls | In the client's API; **untested on Forever (probe)**. No installed add-on uses it |
 | Any browse result of up to 500 rows is filed into Auctionator's price database, whoever asked | A browse query of ours refreshes Auctionator for free and fires its update callback | Confirmed (Auctionator v359 source) |
 | Auctionator's price age is in whole days | "20 minutes old" and "23 hours old" both read as 0: keep our own timestamps | Confirmed (Auctionator v359 source) |
-| A search for an item key the client hasn't cached is dropped without an error | Likely cause of quotes that time out after 8 s | Reported by Auctionator and FirstListing, which both wait for `GetItemKeyInfo` first |
+| A search for an item key the client hasn't cached is dropped without an error | Likely cause of quotes that time out after 8 s. **Handled in v0.10.2:** searches wait for the item key and retry once | Reported by Auctionator and FirstListing, which both wait for `GetItemKeyInfo` first |
 | A full scan (`ReplicateItems`) has a 15 minute limit shared by every add-on, and may need a click | Don't build on full scans; leave them to Auctionator | Reported (VendorFloor changelog) |
 | `CraftRecipe` only works from a key press or click | One press per batch stays | Confirmed in game |
 | Calling `CraftRecipe` from add-on code may taint Blizzard's own Create button until `/reload` | Could break crafting by hand after Craft Next. Already a check in TESTING.md | Reported by SkillUpForever; **(probe)** |
@@ -80,22 +84,29 @@ The Queue goes ahead of the AH calls on your say that the new items matter more,
 craft time is a day's work. If the AH wait hurts more in practice, swap v0.11 and v0.13: neither
 depends on the other.
 
-### v0.10.2: prices you can trust
+### v0.10.2: prices you can trust (Done, shipped in v0.10.2)
+
+All five fixes and the price-source tooltips shipped in `877912d` (PR #5). See CHANGELOG.md.
 
 The oddities in what a final product is worth come from five places.
 
 | # | Problem | Where | Fix |
 |---|---|---|---|
-| 1 | **A final product's sale value never uses a live quote.** `SellUnit` only reads the last scan, while its parts are priced from quotes. The quote for the product is already fetched (every step's output is quoted) and then ignored | `Prices.lua:279`, `Logistics.lua:74` | Sell at the quote's lowest listing by someone else when there is one. It also stops your own auction counting as the price to beat |
-| 2 | **A quote expires after 10 minutes and the price goes back to the scan,** which can be a day older than the quote. Nothing redraws at that moment, so the figures change at the next unrelated event | `Prices.lua:139`, `Core.lua:25` | Keep the lowest price seen per item with its time. Use whichever of that and the scan is newer. Only the depth of a quote (how many at what price) expires |
-| 3 | **Quotes are asked for one quantity and read for another.** The shopping quantity is quoted; the Tree asks for the whole plan's quantity. When the AH lists fewer than that, the quote is dropped without a word and the scan price is used | `Planner.lua:51`, `Prices.lua:141`, `Logistics.lua:72` | Price what's listed, and say when the AH is short. Price each item once for the total needed across branches and plans |
-| 4 | **An item with no listings is priced as if it could be bought,** at its old scan price. A timed-out search is never retried | `Prices.lua:156`, `Prices.lua:195` | Show "none listed". Wait for the item key to load before searching, and retry once |
-| 5 | **Opportunities and the Tree can disagree.** Opportunities reprices on every redraw; the Tree keeps the prices of the last recalculation | `UITabs.lua:385`, `Model.lua:38` | One price snapshot per recalculation, used by every view |
+| 1 | **Done.** **A final product's sale value never uses a live quote.** `SellUnit` only reads the last scan, while its parts are priced from quotes. The quote for the product is already fetched (every step's output is quoted) and then ignored | `Prices.lua:279`, `Logistics.lua:74` | Sell at the quote's lowest listing by someone else when there is one. It also stops your own auction counting as the price to beat |
+| 2 | **Done.** **A quote expires after 10 minutes and the price goes back to the scan,** which can be a day older than the quote. Nothing redraws at that moment, so the figures change at the next unrelated event | `Prices.lua:139`, `Core.lua:25` | Keep the lowest price seen per item with its time. Use whichever of that and the scan is newer. Only the depth of a quote (how many at what price) expires |
+| 3 | **Done.** **Quotes are asked for one quantity and read for another.** The shopping quantity is quoted; the Tree asks for the whole plan's quantity. When the AH lists fewer than that, the quote is dropped without a word and the scan price is used | `Planner.lua:51`, `Prices.lua:141`, `Logistics.lua:72` | Price what's listed, and say when the AH is short. Price each item once for the total needed across branches and plans |
+| 4 | **Done.** **An item with no listings is priced as if it could be bought,** at its old scan price. A timed-out search is never retried | `Prices.lua:156`, `Prices.lua:195` | Show "none listed". Wait for the item key to load before searching, and retry once |
+| 5 | **Done.** **Opportunities and the Tree can disagree.** Opportunities reprices on every redraw; the Tree keeps the prices of the last recalculation | `UITabs.lua:385`, `Model.lua:38` | One price snapshot per recalculation, used by every view |
 
-Also: show where each price came from and how old it is (live quote 4 min ago, last scan today,
+Also (**Done**): show where each price came from and how old it is (live quote 4 min ago, last scan today,
 vendor) on the Profit tile and in the row tooltips, using our own timestamps.
 
-### v0.10.3: steady counts
+### v0.10.3: type-checked against the WoW API (Done, not in the original plan)
+
+LuaLS checks every change against the WoW API annotations, with stubs for Auctionator,
+SkillUpForever and ForeverCore (PR #6). No change in game.
+
+### v0.10.4: steady counts
 
 Bug fixes: the counts that flicker while crafting and looting.
 
@@ -122,7 +133,7 @@ Bug fixes: the counts that flicker while crafting and looting.
 
 | # | Change | Where | Notes |
 |---|---|---|---|
-| 1 | **Profit in Lists.** Each list item shows what one craft earns, its margin and gold per hour at today's prices, and the list shows the total for what Restock would make. Items that lose money are marked | `UITabs.lua:526`, `Lists.lua:361`, `Planner.lua:586` | Same figures as Opportunities, from the same price snapshot (v0.10.2 item 5), so the two agree |
+| 1 | **Profit in Lists.** Each list item shows what one craft earns, its margin and gold per hour at today's prices, and the list shows the total for what Restock would make. Items that lose money are marked | `UITabs.lua:526`, `Lists.lua:361`, `Planner.lua:586` | Same figures as Opportunities, from the same price snapshot (v0.10.2 item 5, done), so the two agree |
 | 2 | **Restock only what pays.** A minimum profit or margin on Restock; the rest is listed as skipped, with why | `Lists.lua:383` | The most used TSM and CraftSim setting, as one field. It filters Restock only, so the "no rules" principle for the Tree is untouched |
 
 ### v0.13.0: fewer Auction House calls
@@ -179,7 +190,7 @@ where the quantity is a real share of what's listed.
 | 6 | `/sub perf`: time per recalculation, recalculations a minute, and the client's own profiler figures for the addon (`C_AddOnProfiler`) | new | Numbers to hold future releases to |
 
 
-Item 4 of v0.13 (one recalculation per quote run) and items 2 and 6 of v0.10.3 (no recalculation
+Item 4 of v0.13 (one recalculation per quote run) and items 2 and 6 of v0.10.4 (no recalculation
 for loot no plan uses, one redraw per frame) are the largest savings and ship earlier.
 
 ### Later
@@ -202,16 +213,18 @@ Not planned, as the requirements say: posting, a buying window of our own, price
 
 1. Does `C_AuctionHouse.SearchForItemKeys` answer on Forever, with how many keys, and does
    Auctionator file the result? (Decides v0.13 item 8.)
-2. Do stack counts in the bags ever come back secret, and when: combat, instances? (v0.10.3 item 4.)
+2. Do stack counts in the bags ever come back secret, and when: combat, instances? (v0.10.4 item 4.)
 3. After Craft Next has crafted, does Blizzard's Create button still work on another recipe?
-   (v0.10.3 item 9.)
-4. In a craft, which arrives first: the crafted-result event or the bag update? (v0.10.3 item 1.)
+   (v0.10.4 item 9.)
+4. In a craft, which arrives first: the crafted-result event or the bag update? (v0.10.4 item 1.)
 5. Which table makes up the 2.2 MB of saved variables? (v0.16 item 5.)
 6. Is the account bank available to players? (Later.)
 
 ## Ready for 1.0 when
 
-- Every price shows its source and age, and the Tree, Opportunities and Lists agree.
+- Every price shows its source and age, and the Tree, Opportunities and Lists agree. (Partly met in
+  v0.10.2: one price snapshot for every view; source and age in Tree and Shopping tooltips and the
+  Profit tile. Lists don't show profit until v0.12.)
 - A second AH visit within a few minutes sends no searches.
 - Restock never plans a craft that loses money unless you ask it to.
 - Counts don't move during a batch or while looting, except to their final value.
