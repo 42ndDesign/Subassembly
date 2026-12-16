@@ -78,6 +78,31 @@ check("profit tile set", "+" in str(L("SubassemblyFrame.profitText:GetText()")),
 check("card: get materials when nothing is ready", L("NS.NextCard().headline") == "Get the materials", L("NS.NextCard().headline"))
 check("next card has a headline", L("SubassemblyFrame.card.headline:GetText()") not in (None, ""), L("SubassemblyFrame.card.headline:GetText()"))
 check("profit tile corner shows g/hr", "g/hr" in str(L("SubassemblyFrame.tiles[3].sub:GetText()")), L("SubassemblyFrame.tiles[3].sub:GetText()"))
+
+print("Where prices came from")
+check("scan price: last scan, today", L("NS.PriceOrigin('AH', { days = 0 })") == "last scan, today")
+check("scan price two days old", L("NS.PriceOrigin('AH', { days = 2 })") == "last scan, 2 days ago")
+check("live quote with its age", L("NS.PriceOrigin('quote', { t = time() - 240 })") == "live quote, 4 min ago", L("NS.PriceOrigin('quote', { t = time() - 240 })"))
+check("vendor", L("NS.PriceOrigin('vendor', {})") == "vendor")
+check("none listed", L("NS.PriceOrigin(nil, { none = true, t = time() })") == "none listed (live quote, just now)")
+L("""function()
+  SUMMARY = {}
+  for _, l in ipairs(NS.PriceSummary(NS.model.plans)) do SUMMARY[l[1]] = l[2] end
+end""")()
+check("profit tile lists the scan-priced parts", "part" in str(L("SUMMARY['Last scan']")), L("SUMMARY['Last scan']"))
+check("profit tile names the sale price's source", L("SUMMARY['Sale price']") == "last scan, today", L("SUMMARY['Sale price']"))
+check("profit tile tooltip carries the summary", L("""(function()
+  for _, l in ipairs(SubassemblyFrame.profitTip) do if l[1] == "Sale price" then return true end end
+  return false end)()"""))
+L("""function()
+  HOVERED = 0
+  for _, f in ipairs(ALLFRAMES()) do
+    if f._kind == "FontString" and f._parent and f._parent.time == f and f._parent._scripts.OnEnter and f._parent:IsShown() then
+      f._parent._scripts.OnEnter(f._parent); HOVERED = HOVERED + 1
+    end
+  end
+end""")()
+check("hovering every tree row works", L("HOVERED") > 0, L("HOVERED"))
 L("function() SubassemblyFrame.menu:Refresh() end")()
 plan_left = L("SubassemblyFrame.menu.rows[2].time:GetText()")
 check("menu: plan shows time left", plan_left == L("NS.Duration(NS.model.plans[1].root.time, true)") + " left", plan_left)
@@ -280,10 +305,94 @@ print("Live quotes")
 L("""function()
   NS.quotes[818] = { listings = { {unit=200, quantity=1}, {unit=400, quantity=5} }, available = 6, t = time() }
 end""")()
-u, s = L("NS.BuyUnit(818, 3)")
+u, s, _ = L("NS.BuyUnit(818, 3)")
 check("quote walks listings: 3 tigerseye = (200+400+400)/3", s == "quote" and abs(u - 1000/3) < 0.01, (u, s))
-u, s = L("NS.BuyUnit(818, 10)")
-check("quote too thin for 10 falls back to scan", s == "AH" and u == 250, (u, s))
+u, s, meta = L("NS.BuyUnit(818, 10)")
+# 6 listed: 200 + 5 x 400, and the 4 missing at the dearest listing (400)
+check("quote too thin for 10 prices what's listed, the rest at the dearest", s == "quote" and u == 380, (u, s))
+check("  and says the AH is short by 4 (6 listed)", meta.short == 4 and meta.listed == 6, (meta.short, meta.listed))
+
+print("Prices you can trust")
+L("""function()
+  NS.db.seen = {}
+  local now = time()
+  -- a quote taken 20 minutes ago: its depth has expired, its lowest listing hasn't
+  NS.quotes[2592] = { listings = { {unit=45, quantity=10} }, available = 10, t = now - 1200 }
+  NS.db.seen[2592] = { p = 45, t = now - 1200, scan = PRICES[2592] }
+end""")()
+u, s, meta = L("NS.BuyUnit(2592, 5)")
+check("expired quote: its lowest listing still beats an older scan", s == "quote" and u == 45, (u, s))
+check("  and says when it was seen", meta.t is not None and meta.t <= L("time()") - 1200, meta.t)
+u, s, _ = L("NS.SellUnit(2592)")
+check("sale value uses the AH look too (45 after the cut)", s == "quote" and u == 42, (u, s))
+L("function() PRICES[2592] = 70 end")()
+u, s, _ = L("NS.BuyUnit(2592, 5)")
+check("the scan moved since: the scan is newer and wins", s == "AH" and u == 70, (u, s))
+L("function() PRICES[2592] = 60 end")()
+L("""function()
+  local now = time()
+  NS.db.seen[2592] = { p = 45, t = now - 3 * 86400, scan = PRICES[2592] }
+end""")()
+u, s, _ = L("NS.BuyUnit(2592, 5)")
+check("a look older than the scan's age (today) loses to the scan", s == "AH" and u == 60, (u, s))
+L("""function()
+  NS.quotes[774] = { listings = {}, available = 0, t = time() }
+  NS.db.seen[774] = { t = time(), scan = PRICES[774] }
+end""")()
+u, s, meta = L("NS.BuyUnit(774, 1)")
+check("none listed: no buy price, and it says so", u is None and meta.none is True, (u, s))
+u, s, meta = L("NS.SellUnit(774)")
+check("none listed: the sale value falls back to the scan", s == "AH" and u == 190 and meta.none is True, (u, s))
+L("function() NS.quotes[774] = nil end")()
+u, s, meta = L("NS.BuyUnit(774, 1)")
+check("none listed is kept after the depth expires, until the scan moves", u is None and meta.none is True, (u, s))
+L("function() NS.db.seen[774] = nil; NS.quotes[818] = nil; NS.quotes[2592] = nil end")()
+
+print("One price snapshot")
+L("""function()
+  SNAP = NS.PriceSnapshot()
+  A = SNAP.buyUnit(2770, 1)
+  PRICES[2770] = 999
+  B = SNAP.buyUnit(2770, 1)
+  C = NS.PriceSnapshot().buyUnit(2770, 1)
+  PRICES[2770] = 150
+end""")()
+check("a snapshot answers the same until the next recalculation", L("A") == L("B") == 150, (L("A"), L("B")))
+check("a new snapshot sees the new price", L("C") == 999, L("C"))
+L("function() FlushTimers() end")()
+check("the model keeps its snapshot for the other views", L("NS.Prices() == NS.model.ctx"))
+L("""function()
+  local function gizmoCost()
+    for _, r in ipairs(NS.Planner.Opportunities(NS.Prices(), NS.KnownRecipes())) do
+      if r.recipeID == 3942 then return r.cost end
+    end
+  end
+  OPP_BEFORE = gizmoCost()
+  PRICES[2592] = 600 -- the scan changes between two redraws, with no recalculation between
+  OPP_AFTER = gizmoCost()
+  PRICES[2592] = 60
+end""")()
+check("Opportunities redraws price from the model's snapshot, as the Tree does",
+      L("OPP_BEFORE") is not None and L("OPP_BEFORE") == L("OPP_AFTER"), (L("OPP_BEFORE"), L("OPP_AFTER")))
+
+print("Quoted items priced once for the total")
+L("""function()
+  NS.AddPlan(7506, 2); FlushTimers()
+  NS.quotes[2841] = { listings = { {unit=100, quantity=4}, {unit=300, quantity=100} }, available = 104, t = time() }
+  NS.Recalc()
+  local total, units, n = 0, {}, 0
+  for _, e in ipairs(NS.model.plans) do
+    NS.Planner.Walk(e.root, function(node)
+      if node.itemID == 2841 and not node.isRoot then total = total + node.qty; units[node.buyUnit] = true; n = n + 1 end
+    end)
+  end
+  BRONZE_NODES, BRONZE_TOTAL, BRONZE_Q = n, total, NS.model.priceQty[2841]
+  BRONZE_UNITS = 0; for _ in pairs(units) do BRONZE_UNITS = BRONZE_UNITS + 1 end
+  NS.quotes[2841] = nil
+end""")()
+check("bronze sits in more than one branch", L("BRONZE_NODES") > 1, L("BRONZE_NODES"))
+check("its quote is walked for the plans' total", L("BRONZE_Q") == L("BRONZE_TOTAL"), (L("BRONZE_Q"), L("BRONZE_TOTAL")))
+check("every branch shows the same unit price", L("BRONZE_UNITS") == 1, L("BRONZE_UNITS"))
 
 print("Live quotes: no gap between searches")
 L("""function()
@@ -314,6 +423,30 @@ check("first search goes out at once", L("FIRST") == 1, L("FIRST"))
 check("throttle busy after the answer: waits", L("BEFORE_READY") == 1, L("BEFORE_READY"))
 check("throttle frees: next search in the same event, no timer", L("AT_READY") == 2, L("AT_READY"))
 check("run finishes", L("NS.quoting") is False and L("NS.QuoteAvailable(2771)") == 50)
+check("the quote's lowest listing is remembered", L("NS.db.seen[2771].p") == 100, L("NS.db.seen[2771] and NS.db.seen[2771].p"))
+
+print("Live quotes: item keys, retry, one search per item")
+L("""function()
+  AuctionHouseFrame:Show()
+  READY, SENT, KEYS = true, {}, {}
+  C_AuctionHouse.GetItemKeyInfo = function(key) return KEYS[key.itemID] end
+  NS.QuoteItems({ { itemID = 2840, qty = 3 }, { itemID = 2840, qty = 8 } })
+  WAITED = #SENT
+  KEYS[2840] = { itemName = "Copper Bar" }
+  FireEvent('ITEM_KEY_ITEM_INFO_RECEIVED', 2840)
+  AFTER_KEY = #SENT
+  QUEUED_QTY = 8
+end""")()
+check("an unloaded item key waits before searching", L("WAITED") == 0, L("WAITED"))
+check("the key loads: the search goes out", L("AFTER_KEY") == 1, L("AFTER_KEY"))
+L("""function()
+  -- no answer: the timeout retries once, then gives up
+  READY = true
+  FlushTimers()
+end""")()
+check("a search with no answer is sent again once", L("#SENT") == 2, L("#SENT"))
+check("an item asked twice is searched once (for the larger qty)", L("SENT[1] == 2840 and SENT[2] == 2840"))
+check("then the run ends", L("NS.quoting") is False)
 L("function() AuctionHouseFrame:Hide(); AuctionHouseFrame = nil; C_AuctionHouse = nil end")()
 
 print("Vendor bundles")

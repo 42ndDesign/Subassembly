@@ -8,8 +8,10 @@
 --                               (Master Chef): crafts and materials use the recipe's yield,
 --                               only predicted results and profit use the expected one
 --   yieldFor(recipeID, recipe) -> expected yield for Opportunities (optional)
---   buyUnit(itemID, qty)     -> copper per unit, source ("AH"|"quote"|"vendor") or nil
---   sellUnit(itemID)         -> copper per unit after the AH cut, or nil
+--   buyUnit(itemID, qty)     -> copper per unit, source ("AH"|"quote"|"vendor") or nil, and
+--                               optionally meta: where the price came from ({ t=, days=, short=,
+--                               listed=, none= }, see Prices.lua; kept on the node as buyMeta)
+--   sellUnit(itemID)         -> copper per unit after the AH cut, or nil; source, meta as above
 --   castOf(recipeID)         -> seconds one craft takes, or nil when unknown (optional)
 -- }
 -- recipe = { name=, output=itemID, yield=n, reagents={ {itemID, qty}, ... }, prof=key }
@@ -48,8 +50,8 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot, 
     children = {}, options = {},
   }
 
-  local unit, source = ctx.buyUnit(itemID, qty)
-  node.buyUnit, node.buySource = unit, source
+  local unit, source, meta = ctx.buyUnit(itemID, qty)
+  node.buyUnit, node.buySource, node.buyMeta = unit, source, meta
   node.buyTotal = mul(unit, qty)
 
   -- Every usable recipe that doesn't loop back to an ancestor; keep the cheapest to make.
@@ -157,8 +159,8 @@ function Planner.BuildTree(ctx, plan)
   local remaining = (plan.qty or 0) - (plan.made or 0)
   if remaining <= 0 then return nil end
   local root = buildNode(ctx, plan.itemID, remaining, plan.overrides or {}, {}, 0, true, plan.auto)
-  local sell = ctx.sellUnit(plan.itemID)
-  root.sellUnit = sell
+  local sell, sellSource, sellMeta = ctx.sellUnit(plan.itemID)
+  root.sellUnit, root.sellSource, root.sellMeta = sell, sellSource, sellMeta
   -- revenue counts the expected extra results: a forecast, like every price here
   root.expectedQty = remaining + (root.choice == "make" and root.bonus or 0)
   root.revenue = sell and floor(sell * root.expectedQty) or nil
@@ -252,7 +254,7 @@ function Planner.Choices(root, into)
     if not c then
       into[node.itemID] = { choice = node.choice, recipeID = node.recipeID, recipe = node.recipe,
         crafter = node.crafter, yield = node.yield, depth = node.depth,
-        source = node.buySource, buyUnit = node.buyUnit }
+        source = node.buySource, buyUnit = node.buyUnit, buyMeta = node.buyMeta }
     elseif node.depth > c.depth then
       c.depth = node.depth
     end
@@ -425,7 +427,7 @@ local function allocate(choices, itemID, need, pool, opts, alloc, depth, isRoot,
     end
     local b = alloc.buy[itemID]
     if not b then
-      b = { qty = 0, source = c and c.source, unit = c and c.buyUnit }
+      b = { qty = 0, source = c and c.source, unit = c and c.buyUnit, meta = c and c.buyMeta }
       alloc.buy[itemID] = b
     end
     b.qty = b.qty + need
@@ -482,11 +484,11 @@ function Planner.OrderedSteps(alloc)
   return list
 end
 
--- Shopping rows sorted by total cost (unpriced last): { {itemID=, qty=, unit=, total=, source=} }
+-- Shopping rows sorted by total cost (unpriced last): { {itemID=, qty=, unit=, total=, source=, meta=} }
 function Planner.ShoppingRows(alloc)
   local rows = {}
   for itemID, b in pairs(alloc.buy) do
-    rows[#rows + 1] = { itemID = itemID, qty = b.qty, unit = b.unit, source = b.source, tool = b.tool,
+    rows[#rows + 1] = { itemID = itemID, qty = b.qty, unit = b.unit, source = b.source, meta = b.meta, tool = b.tool,
       total = b.unit and b.unit * b.qty or nil }
   end
   table.sort(rows, function(a, b)

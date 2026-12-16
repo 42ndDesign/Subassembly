@@ -398,6 +398,53 @@ local function refreshHeader()
     { "Craft time", ns.Duration(time, true) .. " (crafts left, current choices)" },
     { "Margin", (profit and cost and cost > 0) and (math.floor(profit / cost * 100 + 0.5) .. "%") or "?" },
   }
+  for _, l in ipairs(ns.PriceSummary(scopedEntries())) do frame.profitTip[#frame.profitTip + 1] = l end
+end
+
+-- Where the plans' prices came from, for the Profit tile: how many bought parts are priced by
+-- each source and the oldest of them, then the sale price's source.
+function ns.PriceSummary(entries)
+  local quote, scan, vendor, none = { n = 0 }, { n = 0 }, 0, 0
+  local short = 0
+  local sales = {}
+  for _, entry in ipairs(entries) do
+    local r = entry.root
+    if r then
+      ns.Planner.Walk(r, function(n)
+        if n.isRoot or n.choice ~= "buy" then return end
+        local m = n.buyMeta or {}
+        if m.short then short = short + 1 end
+        if n.buySource == "quote" then
+          quote.n = quote.n + 1
+          if m.t and (not quote.t or m.t < quote.t) then quote.t = m.t end
+        elseif n.buySource == "AH" then
+          scan.n = scan.n + 1
+          if m.days and (not scan.days or m.days > scan.days) then scan.days = m.days end
+        elseif n.buySource == "vendor" then vendor = vendor + 1
+        elseif m.none then none = none + 1 end
+      end)
+      if r.sellUnit then sales[#sales + 1] = ns.PriceOrigin(r.sellSource, r.sellMeta) end
+    end
+  end
+  local function parts(k) return k .. (k == 1 and " part" or " parts") end
+  local lines = {}
+  if quote.n > 0 then
+    lines[#lines + 1] = { "Live quotes", parts(quote.n) .. ", oldest " .. ns.Ago(time() - quote.t) }
+  end
+  if scan.n > 0 then
+    local ago = ns.DaysAgo(scan.days)
+    lines[#lines + 1] = { "Last scan", parts(scan.n) .. (ago and (", oldest " .. ago) or "") }
+  end
+  if vendor > 0 then lines[#lines + 1] = { "Vendor", parts(vendor) } end
+  if none > 0 then lines[#lines + 1] = { "|cffff8040None listed|r", parts(none) } end
+  if short > 0 then lines[#lines + 1] = { "|cffff8040AH short|r", parts(short) .. " (fewer listed than needed)" } end
+  if #sales == 1 then lines[#lines + 1] = { "Sale price", sales[1] }
+  elseif #sales > 1 then
+    local same = true
+    for i = 2, #sales do if sales[i] ~= sales[1] then same = false end end
+    lines[#lines + 1] = { "Sale prices", same and sales[1] or "several sources (hover each plan)" }
+  end
+  return lines
 end
 
 local function refreshTabs()
@@ -1021,11 +1068,17 @@ end
 local function nodeTooltip(row)
   local n = row.node
   local lines = {}
+  local meta = n.buyMeta or {}
   if n.canBuy then
     lines[#lines + 1] = { "Buy " .. n.qty, ns.Money(n.buyTotal) }
-    lines[#lines + 1] = { "  per unit (" .. (n.buySource == "quote" and "live quote" or n.buySource or "?") .. ")", ns.Money(n.buyUnit) }
-    local age = ns.ScanAge(n.itemID)
-    if n.buySource == "AH" and age then lines[#lines + 1] = { "  scan age", age .. " day" .. (age == 1 and "" or "s") } end
+    lines[#lines + 1] = { "  per unit", ns.Money(n.buyUnit) }
+    lines[#lines + 1] = { "  price from", ns.PriceOrigin(n.buySource, meta) or "?" }
+    if meta.short then
+      lines[#lines + 1] = ("|cffff8040Only %d listed at the AH: the other %d are priced at the dearest listing.|r")
+        :format(meta.listed or 0, meta.short)
+    end
+  elseif meta.none then
+    lines[#lines + 1] = "|cffff8040None listed at the AH|r (" .. ns.PriceOrigin(nil, meta) .. "), and no vendor sells it."
   else
     lines[#lines + 1] = "No AH or vendor price."
   end
@@ -1071,6 +1124,12 @@ local function nodeTooltip(row)
       and ("Sells for (~%d expected, after 5%% cut)"):format(math.floor(n.expectedQty + 0.5))
       or "Sells for (after 5% cut)"
     lines[#lines + 1] = { sells, ns.Money(n.revenue) }
+    if n.sellUnit then
+      lines[#lines + 1] = { "  price from", ns.PriceOrigin(n.sellSource, n.sellMeta) or "?" }
+      if n.sellMeta and n.sellMeta.none then
+        lines[#lines + 1] = "  |cffff8040None listed at the AH now: priced at the last scan.|r"
+      end
+    end
     if n.craftProfit then
       lines[#lines + 1] = { "Final craft", ns.SignedMoney(n.craftProfit) }
       lines[#lines + 1] = { "  vs. its parts at market price", ns.Money(n.craftCost) }

@@ -364,7 +364,7 @@ function ns.ListRows(list, full)
   local wanted = {}
   for _, it in ipairs(list.items) do wanted[it.itemID] = true end
   local stock = ns.Stock(wanted)
-  local ctx = ns.PlannerContext()
+  local ctx = ns.Prices()
   for _, it in ipairs(list.items) do
     local s = stock[it.itemID]
     local unit, expected, r = craftOf(it.itemID, ctx)

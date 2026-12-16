@@ -85,15 +85,25 @@ function ns.BuildShoppingPage(page, width)
     elseif item.kind == "mail" then src = ns.CharName(item.from == ns.CharKey() and item.to or item.from)
     elseif item.kind == "altbuy" then src = "vendor"
     else
+      local meta = item.meta or {}
       src = item.source and SOURCE_LABEL[item.source] or "|cffff8040no price|r"
-      local q = ns.quotes[item.itemID]
-      if q and item.source ~= "quote" and q.available and q.available < item.qty then
-        src = "|cffff8040only " .. q.available .. " listed|r"
-      end
+      if meta.short then src = "|cffff8040only " .. (meta.listed or 0) .. " listed|r"
+      elseif meta.none and not item.unit then src = "|cffff8040none listed|r" end
     end
     row.src:SetText(src or "")
     local lines
     if item.unit then lines = { { "Each", ns.Money(item.unit) }, { "Total", ns.Money(item.unit * item.qty) } } end
+    if item.kind == "buy" then
+      local meta = item.meta or {}
+      local origin = ns.PriceOrigin(item.source, meta)
+      if origin then
+        lines = lines or {}
+        table.insert(lines, { "Price from", origin })
+      end
+      if meta.short then
+        table.insert(lines, ("|cffff8040Only %d listed at the AH: the rest is priced at the dearest listing.|r"):format(meta.listed or 0))
+      end
+    end
     if item.kind == "mail" then
       local me = ns.CharKey()
       if item.from == me then
@@ -130,11 +140,11 @@ function ns.BuildShoppingPage(page, width)
     if m then
       if #m.ahRows > 0 then
         data[#data + 1] = { section = "Auction House" }
-        for _, r in ipairs(m.ahRows) do data[#data + 1] = { kind = "buy", itemID = r.itemID, qty = r.qty, unit = r.unit, source = r.source, tool = r.tool } end
+        for _, r in ipairs(m.ahRows) do data[#data + 1] = { kind = "buy", itemID = r.itemID, qty = r.qty, unit = r.unit, source = r.source, meta = r.meta, tool = r.tool } end
       end
       if #m.vendorRows > 0 then
         data[#data + 1] = { section = "Vendor" }
-        for _, r in ipairs(m.vendorRows) do data[#data + 1] = { kind = "buy", itemID = r.itemID, qty = r.qty, unit = r.unit, source = r.source, tool = r.tool } end
+        for _, r in ipairs(m.vendorRows) do data[#data + 1] = { kind = "buy", itemID = r.itemID, qty = r.qty, unit = r.unit, source = r.source, meta = r.meta, tool = r.tool } end
       end
       local grabs = {}
       for id, n in pairs(m.alloc.grab) do grabs[#grabs + 1] = { kind = "grab", itemID = id, qty = n } end
@@ -382,7 +392,7 @@ function ns.BuildOpportunitiesPage(page, width)
   sortRate:SetScript("OnClick", function() ns.settings.opportunitySort = "rate"; apply() end)
 
   function page:Refresh()
-    rows = ns.Planner.Opportunities(ns.PlannerContext(), ns.KnownRecipes())
+    rows = ns.Planner.Opportunities(ns.Prices(), ns.KnownRecipes())
     apply()
   end
 end

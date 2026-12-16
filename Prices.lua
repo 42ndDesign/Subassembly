@@ -117,8 +117,14 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Live quotes: what `qty` units actually cost right now, walking the cheapest listings
 -- ---------------------------------------------------------------------------------------------
+-- A quote's depth (how many at what price) is trusted for settings.quoteMaxAge. Its lowest
+-- price by someone else is kept longer, in ns.db.seen, with when it was seen and what the scan
+-- said then: it stays the market price until the scan moves (Auctionator's age is in whole
+-- days, so a changed scan price is how we know the scan is newer).
 local quotes = {} -- [itemID] = { listings = { {unit, quantity} sorted }, available=, t= }
 ns.quotes = quotes
+
+local SEEN_KEEP = 14 * 86400 -- forget a seen price after this long
 
 -- Cost of the cheapest `need` units in a sorted list of { unit=, quantity= }.
 local function walk(listings, need)
@@ -132,36 +138,112 @@ local function walk(listings, need)
 end
 ns.WalkListings = walk -- for tests
 
--- A fresh quote for qty units: { unit=, total=, available=, t= }, or nil when there's no
--- quote or the AH doesn't have qty units listed.
-function ns.QuoteFor(itemID, qty)
+local function freshQuote(itemID)
   local q = quotes[itemID]
-  if not q or time() - q.t > ns.settings.quoteMaxAge then return nil end
-  qty = qty or 1
-  if q.available < qty then return nil end
-  local total = walk(q.listings, qty)
-  return { unit = total / qty, total = total, available = q.available, t = q.t }
+  if q and time() - q.t <= ns.settings.quoteMaxAge then return q end
+end
+
+-- A fresh quote for qty units: { unit=, total=, available=, t=, short= }, or nil when there's no
+-- fresh quote or nothing is listed. When the AH lists fewer than qty, what's listed is priced as
+-- listed and the rest at the dearest listing; short says how many are missing.
+function ns.QuoteFor(itemID, qty)
+  local q = freshQuote(itemID)
+  if not q or q.available <= 0 then return nil end
+  qty = math.max(1, qty or 1)
+  local total, got = walk(q.listings, qty)
+  local short = qty - got
+  if short > 0 then total = total + short * q.listings[#q.listings].unit end
+  return { unit = total / qty, total = total, available = q.available, t = q.t, short = short > 0 and short or nil }
 end
 
 function ns.QuoteAvailable(itemID)
-  local q = quotes[itemID]
-  if q and time() - q.t <= ns.settings.quoteMaxAge then return q.available end
+  local q = freshQuote(itemID)
+  if q then return q.available end
 end
+
+-- The lowest price by someone else, and where it came from: the last AH look (live quote,
+-- kept while it's newer than the scan) or the scan. Returns unit|nil, source, meta where
+-- source is "quote" or "AH" and meta = { t = when seen (quotes), days = scan age, none = true
+-- when the AH listed none }. unit is nil with meta.none when the newest look found none.
+function ns.MarketUnit(itemID)
+  local scan = ns.ScanPrice(itemID)
+  local s = ns.db and ns.db.seen and ns.db.seen[itemID]
+  if s then
+    local days = scan and ns.ScanAge(itemID)
+    local scanNewer = scan ~= nil and (scan ~= s.scan
+      or (type(days) == "number" and time() - s.t > (days + 1) * 86400))
+    if not scanNewer then
+      if s.p then return s.p, "quote", { t = s.t } end
+      return nil, nil, { t = s.t, none = true }
+    end
+  end
+  if scan then return scan, "AH", { days = ns.ScanAge(itemID) } end
+end
+
+local function remember(itemID, listings)
+  if not (ns.db and ns.db.seen) then return end
+  local low = listings[1] and listings[1].unit
+  local rec = { p = low, t = time(), scan = ns.ScanPrice(itemID) }
+  ns.db.seen[itemID] = rec
+  -- Auctionator may file the same search results into its own prices, after us: take the scan
+  -- as it stands a moment later, so that doesn't count as a newer scan
+  C_Timer.After(1, function() if ns.db.seen[itemID] == rec then rec.scan = ns.ScanPrice(itemID) end end)
+end
+
+-- Old seen prices go at login.
+local function pruneSeen()
+  local now = time()
+  for id, s in pairs(ns.db.seen or {}) do
+    if type(s) ~= "table" or not s.t or now - s.t > SEEN_KEEP then ns.db.seen[id] = nil end
+  end
+end
+ns.On("SUB_LOGIN", pruneSeen)
 
 local function AH() return C_AuctionHouse end
 
 local queue, busy, current = {}, false, nil
+local SEARCH_TIMEOUT, KEY_WAIT = 8, 2
 
 -- listings = nil means the lookup timed out: keep whatever quote we had.
 local function finish(itemID, listings)
   if listings then
     local available = 0
     for _, l in ipairs(listings) do available = available + l.quantity end
-    quotes[itemID] = { listings = listings, available = available, t = time() }
+    local q = { listings = listings, available = available, t = time() }
+    quotes[itemID] = q
+    remember(itemID, listings)
+    -- the depth stops counting at quoteMaxAge: recalculate then, not at some later event
+    C_Timer.After(ns.settings.quoteMaxAge + 1, function() if quotes[itemID] == q then ns.Fire("SUB_QUOTE_UPDATED", itemID) end end)
   end
   current, busy = nil, false
   ns.Fire("SUB_QUOTE_UPDATED", itemID)
   ns.ProcessQuoteQueue()
+end
+
+-- Sends current's search once the throttle is free. A search for an item key the client hasn't
+-- loaded is dropped without an answer, so wait for the key first (as Auctionator does).
+local function send()
+  local api, token = AH(), current
+  if not token or token.sent then return end
+  token.waiting = nil -- from here the throttle event (below) may send it
+  if api.IsThrottledMessageSystemReady and not api.IsThrottledMessageSystemReady() then
+    C_Timer.After(0.5, function() if current == token then send() end end)
+    return
+  end
+  token.sent = true
+  local sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
+  api.SendSearchQuery(token.key, sorts, true)
+  -- give up on one item after a while rather than stalling the queue; retry it once first
+  C_Timer.After(SEARCH_TIMEOUT, function()
+    if current ~= token then return end
+    if not token.retried then
+      current, busy = nil, false
+      table.insert(queue, 1, { itemID = token.itemID, qty = token.qty, retried = true })
+      ns.ProcessQuoteQueue()
+    else
+      finish(token.itemID, nil)
+    end
+  end)
 end
 
 function ns.ProcessQuoteQueue()
@@ -186,14 +268,20 @@ function ns.ProcessQuoteQueue()
   end
   current = table.remove(queue, 1)
   busy = true
-  local key = api.MakeItemKey(current.itemID)
-  current.key = key
-  local sorts = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
-  api.SendSearchQuery(key, sorts, true)
-  -- give up on one item after a while rather than stalling the queue
-  local token = current
-  C_Timer.After(8, function() if current == token then finish(token.itemID, nil) end end)
+  current.key = api.MakeItemKey(current.itemID)
+  if api.GetItemKeyInfo and not api.GetItemKeyInfo(current.key) then
+    -- asking loads it: ITEM_KEY_ITEM_INFO_RECEIVED (below) sends, or the timer after KEY_WAIT
+    local token = current
+    token.waiting = true
+    C_Timer.After(KEY_WAIT, function() if current == token then send() end end)
+    return
+  end
+  send()
 end
+
+ns.On("ITEM_KEY_ITEM_INFO_RECEIVED", function(itemID)
+  if current and current.waiting and current.itemID == itemID then send() end
+end)
 
 -- Units on a result row that someone else is selling.
 local function othersQuantity(r)
@@ -239,58 +327,143 @@ ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(itemKey)
   finish(current.itemID, listings)
 end)
 
--- items = { {itemID=, qty=}, ... }
+-- items = { {itemID=, qty=}, ... }; an item listed twice is searched once, for the larger qty.
 function ns.QuoteItems(items)
   if not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) or not AH() then
     ns.Print("open the Auction House to get live quotes.")
     return false
   end
   wipe(queue)
-  for _, it in ipairs(items) do queue[#queue + 1] = { itemID = it.itemID, qty = it.qty } end
+  local at = {}
+  for _, it in ipairs(items) do
+    local i = at[it.itemID]
+    if i then
+      queue[i].qty = math.max(queue[i].qty or 1, it.qty or 1)
+    else
+      queue[#queue + 1] = { itemID = it.itemID, qty = it.qty }
+      at[it.itemID] = #queue
+    end
+  end
   ns.quoting = #queue > 0
   ns.ProcessQuoteQueue()
   return true
 end
 
-ns.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function() if not busy and #queue > 0 then ns.ProcessQuoteQueue() end end)
+ns.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function()
+  if current and not current.sent and not current.waiting then send()
+  elseif not busy and #queue > 0 then ns.ProcessQuoteQueue() end
+end)
 ns.On("AUCTION_HOUSE_CLOSED", function() wipe(queue); busy, current, ns.quoting = false, nil, false end)
 
 -- ---------------------------------------------------------------------------------------------
 -- What the planner asks for
 -- ---------------------------------------------------------------------------------------------
 
--- Cheapest way to buy `qty`: a fresh live quote (if it covers the qty), else the scan's lowest
--- listing, else a vendor; the vendor wins when it's cheaper. Returns unit, source.
+-- Cheapest way to buy `qty`: a fresh live quote walked for qty (what's listed, see QuoteFor),
+-- else the market price (the last AH look or the scan, whichever is newer), else a vendor; the
+-- vendor wins when it's cheaper. Returns unit, source ("quote"|"AH"|"vendor"), meta = { t=, days=,
+-- short=, listed=, none= }. unit is nil with meta.none when the AH has none listed.
 function ns.BuyUnit(itemID, qty)
-  local unit, source
+  local unit, source, meta
   local q = ns.QuoteFor(itemID, qty)
   if q then
-    unit, source = q.unit, "quote"
+    unit, source, meta = q.unit, "quote", { t = q.t, short = q.short, listed = q.short and q.available or nil }
   else
-    local p = ns.ScanPrice(itemID)
-    if p then unit, source = p, "AH" end
+    local fresh = freshQuote(itemID)
+    if fresh then -- a fresh look that found nothing listed
+      meta = { t = fresh.t, none = true }
+    else
+      unit, source, meta = ns.MarketUnit(itemID)
+    end
   end
   local v = ns.VendorPrice(itemID)
-  if v and (not unit or v < unit) then unit, source = v, "vendor" end
-  return unit, source
+  if v and (not unit or v < unit) then unit, source, meta = v, "vendor", {} end
+  return unit, source, meta or {}
 end
 
--- What one unit sells for: max(lowest listing after the 5% cut, vendor sell price).
+-- What one unit sells for: max(lowest listing by someone else after the 5% cut, vendor sell
+-- price). The lowest listing is the market price (BuyUnit's, without depth). When the AH lists
+-- none, the scan is the best guess at what it would sell for. Returns unit, source, meta.
 function ns.SellUnit(itemID)
-  local p = ns.ScanPrice(itemID)
+  local p, source, meta = ns.MarketUnit(itemID)
+  if not p and meta and meta.none then
+    p = ns.ScanPrice(itemID)
+    if p then source, meta = "AH", { days = ns.ScanAge(itemID), none = true, t = meta.t } end
+  end
   local ah = p and math.floor(p * AH_CUT)
   local vendor = ns.VendorSellPrice(itemID)
-  if vendor and vendor > 0 and (not ah or vendor > ah) then return vendor, "vendor" end
-  return ah, ah and "AH" or nil
+  if vendor and vendor > 0 and (not ah or vendor > ah) then return vendor, "vendor", {} end
+  return ah, ah and source or nil, meta or {}
 end
 
--- The planner context.
-function ns.PlannerContext()
+-- One price snapshot: buyUnit and sellUnit answer once per item (and quantity) and keep the
+-- answer, so every view built from it agrees. priceQty[itemID], when set, is the quantity each
+-- quoted item is priced for, whatever quantity a node asks (the total the plans need).
+function ns.PriceSnapshot()
+  local buys, sells = {}, {}
+  local snap = { priceQty = nil }
+  function snap.buyUnit(itemID, qty)
+    qty = (snap.priceQty and snap.priceQty[itemID]) or qty or 1
+    local byQty = buys[itemID]
+    if not byQty then byQty = {}; buys[itemID] = byQty end
+    local r = byQty[qty]
+    if not r then r = { ns.BuyUnit(itemID, qty) }; byQty[qty] = r end
+    return r[1], r[2], r[3]
+  end
+  function snap.sellUnit(itemID)
+    local r = sells[itemID]
+    if not r then r = { ns.SellUnit(itemID) }; sells[itemID] = r end
+    return r[1], r[2], r[3]
+  end
+  return snap
+end
+
+-- Whether a fresh quote's depth prices this item (so the quantity asked changes the price).
+function ns.HasQuoteDepth(itemID) return freshQuote(itemID) ~= nil end
+
+-- The planner context, priced from one snapshot (a new one unless given).
+function ns.PlannerContext(snap)
+  snap = snap or ns.PriceSnapshot()
   return {
     recipesFor = ns.RecipesFor,
     yieldFor = function(recipeID, recipe) return ns.ExpectedYield(recipe, ns.CrafterFor(recipeID)) end,
-    buyUnit = ns.BuyUnit,
-    sellUnit = ns.SellUnit,
+    buyUnit = snap.buyUnit,
+    sellUnit = snap.sellUnit,
     castOf = ns.CastSeconds,
+    snap = snap,
   }
+end
+
+-- The prices every view uses: the last recalculation's snapshot, or a fresh one before the first.
+function ns.Prices()
+  return ns.model and ns.model.ctx or ns.PlannerContext()
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Where a price came from, for tooltips: "live quote, 4 min ago", "last scan, today", "vendor"
+-- ---------------------------------------------------------------------------------------------
+-- How long ago epoch time t was ("4 min ago"; ns.Ago, in Lists.lua, takes seconds).
+local function since(t) return t and ns.Ago(time() - t) or "?" end
+
+-- A scan's age in whole days (all Auctionator keeps): "today", "yesterday", "3 days ago".
+function ns.DaysAgo(days)
+  if type(days) ~= "number" then return nil end
+  days = math.floor(days)
+  if days <= 0 then return "today" end
+  if days == 1 then return "yesterday" end
+  return days .. " days ago"
+end
+
+local function scanAge(days)
+  local ago = ns.DaysAgo(days)
+  return ago and ("last scan, " .. ago) or "last scan"
+end
+
+-- source, meta as BuyUnit / SellUnit return them. nil when there's no price and no look.
+function ns.PriceOrigin(source, meta)
+  meta = meta or {}
+  if source == "vendor" then return "vendor" end
+  if source == "quote" then return "live quote, " .. since(meta.t) end
+  if source == "AH" then return scanAge(meta.days) end
+  if meta.none then return "none listed (live quote, " .. since(meta.t) .. ")" end
 end

@@ -68,12 +68,21 @@ end
 
 function ns.QuoteShoppingList()
   if not ns.model then ns.Recalc() end
-  local items = {}
-  for _, row in ipairs(ns.model.ahRows) do items[#items + 1] = { itemID = row.itemID, qty = row.qty } end
+  -- each item once, for as many as the trees use (the quantity it's priced for), at least the
+  -- shopping quantity
+  local items, at = {}, {}
+  local total = ns.PriceQuantities(ns.model.plans, true)
+  local function add(id, qty)
+    qty = math.max(qty, total[id] or 0)
+    if at[id] then at[id].qty = math.max(at[id].qty, qty) return end
+    at[id] = { itemID = id, qty = qty }
+    items[#items + 1] = at[id]
+  end
+  for _, row in ipairs(ns.model.ahRows) do add(row.itemID, row.qty) end
   -- also quote what you plan to make, so Buy vs Make compares real prices
   for _, step in ipairs(ns.model.steps) do
     local out = step.recipe.output
-    if out then items[#items + 1] = { itemID = out, qty = math.ceil(step.crafts * (step.recipe.yield or 1)) } end
+    if out then add(out, math.ceil(step.crafts * (step.recipe.yield or 1))) end
   end
   if #items == 0 then ns.Print("nothing to quote.") return end
   if ns.QuoteItems(items) then ns.Print(("quoting %d items..."):format(#items)) end

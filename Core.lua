@@ -33,6 +33,7 @@ local DEFAULTS = {
   professions = {},  -- [profKey] = { name, skillLineID, spell }
   characters = {},   -- [charKey] = { name, recipes = { [recipeID] = true }, profs = { [profKey] = true }, seen }
   vendor = {},       -- [itemID] = { price, t }
+  seen = {},         -- [itemID] = { p = lowest listing by others (nil: none listed), t, scan = scan price then } (Prices.lua)
   window = {},       -- position
   minimap = { minimapPos = 225 }, -- LibDBIcon's record: { minimapPos (degrees), hide }
   shared = { plans = {}, nextPlanID = 1 }, -- the account's plans while alts may craft (useAltRecipes)
