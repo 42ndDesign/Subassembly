@@ -2,15 +2,35 @@
   "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
   "runtime.version": "Lua 5.1",
   "runtime.builtin": {
-    "basic": "disable", "debug": "disable", "io": "disable", "math": "disable", "os": "disable",
-    "package": "disable", "string": "disable", "table": "disable", "utf8": "disable"
+    "basic": "disable",
+    "debug": "disable",
+    "io": "disable",
+    "math": "disable",
+    "os": "disable",
+    "package": "disable",
+    "string": "disable",
+    "table": "disable",
+    "utf8": "disable"
   },
-  "workspace.library": [".addon-ci/vendor/framexml", ".addon-ci/vendor/wow-api/Core", ".addon-ci/annotations"],
-  "workspace.ignoreDir": [".addon-ci", "Libs", "tests"],
+  "workspace.library": [
+    ".addon-ci/vendor/framexml",
+    ".addon-ci/vendor/wow-api/Core",
+    ".addon-ci/annotations",
+    "annotations"
+  ],
+  "workspace.ignoreDir": [
+    ".addon-ci",
+    "Libs",
+    "tests",
+    "annotations"
+  ],
   "workspace.checkThirdParty": false,
   "type.weakUnionCheck": true,
   "diagnostics.globals": [
-    "Auctionator", "Countinghouse", "ForeverCore", "SkillUpForever", "Syndicator", "TSM_API",
-    "SubassemblyProfessionsButton", "SubassemblyAddRecipeButton"
+    "Countinghouse",
+    "Syndicator",
+    "TSM_API",
+    "SubassemblyProfessionsButton",
+    "SubassemblyAddRecipeButton"
   ]
 }

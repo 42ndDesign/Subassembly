@@ -13,3 +13,5 @@ ignore:
   - .github
   - .gitignore
   - .luacheckrc
+  - .luarc.json
+  - annotations
