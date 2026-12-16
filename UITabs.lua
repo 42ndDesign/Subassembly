@@ -56,6 +56,7 @@ function ns.BuildShoppingPage(page, width)
         GameTooltip:Show()
       end)
     elseif swap == "Mail" then
+      ---@cast kept -false swap is "Mail" only when kept is set
       local who = {}
       for _, a in ipairs(kept) do who[#who + 1] = ns.CharName(a.owner) end
       row.swap:SetText("Mail")
@@ -313,7 +314,7 @@ function ns.BuildOpportunitiesPage(page, width)
       ns.SelectTab("Tree")
     end)
     row:SetScript("OnEnter", function(self)
-      local lines = {
+      local lines = { ---@type (string|table)[]
         { "Profession", r.recipe.prof or "?" },
         { "Parts at market price", ns.Money(r.cost) },
         { "Sells for", ns.Money(r.sell) },
@@ -614,7 +615,7 @@ function ns.BuildListsPage(page, width)
       if l then ns.SetListTarget(l.id, r.itemID, 0) end
     end)
     row:SetScript("OnEnter", function(self)
-      local lines = { { "Target", r.target } }
+      local lines = { { "Target", r.target } } ---@type (string|table)[]
       if s.bags > 0 then lines[#lines + 1] = { "Bags", s.bags } end
       if s.bank > 0 then lines[#lines + 1] = { "Bank", s.bank } end
       if s.mail > 0 then lines[#lines + 1] = { "Mail", s.mail } end

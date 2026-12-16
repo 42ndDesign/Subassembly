@@ -69,7 +69,7 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot, 
       local option = { recipeID = r.recipeID, recipe = recipe, crafter = r.crafter,
         yield = yield, expectedYield = expectedOf(r), crafts = crafts, children = {} }
       local total, complete = 0, true
-      local partsTime = 0 -- nil once a part's time is unknown
+      local partsTime = 0 ---@type number? nil once a part's time is unknown
       for _, reagent in ipairs(recipe.reagents) do
         local child = buildNode(ctx, reagent[1], reagent[2] * crafts, overrides, ancestors, depth + 1, false, pins)
         option.children[#option.children + 1] = child
@@ -172,7 +172,7 @@ function Planner.BuildTree(ctx, plan)
   -- they have no price). A chain can profit overall while the last step loses: then you'd do
   -- better selling the parts. profit = craftProfit + partsProfit.
   if root.choice == "make" then
-    local value = 0
+    local value = 0 ---@type number?
     for _, child in ipairs(root.children) do
       local v = child.buyTotal or child.cost
       if v == nil then value = nil break end
@@ -516,9 +516,9 @@ local function unitCost(ctx, itemID, memo, visiting)
   if visiting[itemID] then return nil end
   visiting[itemID] = true
   local best = ctx.buyUnit(itemID, 1)
-  local bestTime = best and 0 or nil
+  local bestTime = best and 0 or nil ---@type number?
   for _, r in ipairs(ctx.recipesFor(itemID) or {}) do
-    local total, time, ok = 0, 0, true
+    local total, time, ok = 0, 0, true ---@type number, number?, boolean
     for _, reagent in ipairs(r.recipe.reagents) do
       local c, t = unitCost(ctx, reagent[1], memo, visiting)
       if not c then ok = false break end
@@ -549,7 +549,7 @@ Planner.UnitCost = function(ctx, itemID) return (unitCost(ctx, itemID, {}, {})) 
 local function recipeCosts(ctx, recipe)
   local memo, cut = {}, { [recipe.output] = true }
   local total, chain = 0, 0
-  local ownParts, chainParts = 0, 0
+  local ownParts, chainParts = 0, 0 ---@type number?, number?
   for _, reagent in ipairs(recipe.reagents) do
     local c, t = unitCost(ctx, reagent[1], memo, cut)
     if not c then return nil end

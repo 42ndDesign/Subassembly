@@ -128,13 +128,14 @@ function ns.ReadMasterChef()
     for _, tree in ipairs(LEGACY_TREES) do
       local configID = try(T.GetConfigIDByTreeID, tree)
       local info = configID and not seen[configID] and try(T.GetConfigInfo, configID)
-      if info then
+      if configID and info then
         seen[configID] = true
         for _, treeID in ipairs(info.treeIDs or {}) do
           for _, nodeID in ipairs(try(T.GetTreeNodes, treeID) or {}) do
             local node = try(T.GetNodeInfo, configID, nodeID)
             for _, entryID in ipairs(node and node.entryIDs or {}) do
               local entry = try(T.GetEntryInfo, configID, entryID)
+              ---@cast node -nil the loop only runs when node is set
               if entry and MASTER_CHEF_DEFS[entry.definitionID] then
                 local r = ns.plain(node.activeRank) or 0
                 if not rank or r > rank then rank = r end
@@ -184,7 +185,7 @@ end
 -- The spell that opened the window: the player's last successful cast just before it showed.
 -- Only a cast that opened a closed window counts, and never a recipe (crafts also fire casts).
 local lastCast = { spellID = nil, t = 0 }
-local windowOpen, freshOpen = false, false
+local windowOpen, freshOpen = false, false ---@type boolean, number|false
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
   if unit ~= "player" then return end
   spellID = ns.plain(spellID)

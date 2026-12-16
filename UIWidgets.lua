@@ -3,6 +3,8 @@
 local _, ns = ...
 
 local W = {}
+-- table.unpack: for the offline tests' Lua 5.4; LuaLS checks against 5.1, where it doesn't exist.
+---@diagnostic disable-next-line: undefined-field
 local unpack = unpack or table.unpack
 ns.W = W
 

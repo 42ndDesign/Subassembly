@@ -2,7 +2,7 @@
 std = "lua51"
 max_line_length = false
 -- Libs: bundled third-party libraries (LibStub, CallbackHandler, LibDataBroker, LibDBIcon).
-exclude_files = { "Libs", ".addon-ci", ".lua", ".luarocks", "lua_modules" }
+exclude_files = { "Libs", "annotations", ".addon-ci", ".lua", ".luarocks", "lua_modules" }
 
 ignore = {
   -- Shadowing and redefining locals (e.g. a loop's `local unit` inside a handler with a `unit`

@@ -98,6 +98,8 @@ function ns.ScanMerchant()
       if info then price, stack, available, extended = info.price, info.stackCount, info.numAvailable, info.hasExtendedCost end
     else
       local _
+      -- The fallback for clients without C_MerchantFrame.GetItemInfo.
+      ---@diagnostic disable-next-line: deprecated
       _, _, price, stack, available, _, _, extended = GetMerchantItemInfo(i)
     end
     if id and price and price > 0 and not extended then
@@ -296,7 +298,7 @@ ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(itemID)
   for i = 1, api.GetNumCommoditySearchResults(itemID) do
     local r = api.GetCommoditySearchResultInfo(itemID, i)
     local n = r and othersQuantity(r) or 0
-    if n > 0 then
+    if r and n > 0 then
       listings[#listings + 1] = { unit = r.unitPrice, quantity = n }
       got = got + n
     end
