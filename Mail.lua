@@ -135,6 +135,8 @@ local function auctionItem(auctionID)
   if not (C_AuctionHouse and C_AuctionHouse.GetAuctionInfoByID) then return end
   local ok, info = pcall(C_AuctionHouse.GetAuctionInfoByID, auctionID)
   if ok and type(info) == "table" and info.itemKey then
+    -- quantity: not in the retail AuctionInfo annotations; read defensively, 1 when absent.
+    ---@diagnostic disable-next-line: undefined-field
     return ns.plain(info.itemKey.itemID), ns.plain(info.quantity) or 1, ns.plain(info.buyoutAmount)
   end
 end
@@ -268,7 +270,7 @@ function ns.TakeFromMail(quiet, done)
   if InCombatLockdown() then return bail() end
   ns.Recalc()
   if not next(ns.model.alloc.collect or {}) then return bail("nothing planned is in the mail.") end
-  local plan = ns.MailTakePlan()
+  local plan = ns.MailTakePlan() ---@type table nil only when the mailbox is closed, checked above
   local want = plan.take
   if not next(want) then
     return bail("your bags are nearly full: craft what you can first, then take the rest from the mail.")

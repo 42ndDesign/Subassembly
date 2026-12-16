@@ -5,6 +5,8 @@
 -- "Craft log" button. Data comes from CraftLog.lua.
 local _, ns = ...
 local W = ns.W
+-- table.unpack: for the offline tests' Lua 5.4; LuaLS checks against 5.1, where it doesn't exist.
+---@diagnostic disable-next-line: undefined-field
 local unpack = unpack or table.unpack
 
 local WIDTH, HEIGHT = 840, 580

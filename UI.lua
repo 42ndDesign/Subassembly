@@ -4,12 +4,15 @@
 -- Shopping, Queue, Opportunities, Lists) and a footer. Also the Tree view itself.
 local _, ns = ...
 local W = ns.W
+-- table.unpack: for the offline tests' Lua 5.4; LuaLS checks against 5.1, where it doesn't exist.
+---@diagnostic disable-next-line: undefined-field
 local unpack = unpack or table.unpack
 
 local WIDTH, HEIGHT = 464, 640
 local PAD = 10
 local INNER = WIDTH - 2 * PAD
-local frame, tabs, pages, current = nil, {}, {}, nil
+local frame ---@type table set by build(); everything below runs after it
+local tabs, pages, current = {}, {}, nil
 local autoOpened, hiddenForCombat = false, false
 local VIEWS = { "Tree", "Shopping", "Queue", "Opportunities", "Lists" }
 
@@ -351,7 +354,9 @@ local function refreshHeader()
     frame.profitTip = nil
     return
   end
-  local cost, revenue, profit, open, losers, time = 0, 0, 0, 0, 0, 0
+  -- cost, revenue, profit and time turn nil once any plan's value is unknown
+  local cost, revenue, profit, time = 0, 0, 0, 0 ---@type number?, number?, number?, number?
+  local open, losers = 0, 0
   for _, entry in ipairs(scopedEntries()) do
     local r = entry.root
     if r then
@@ -550,7 +555,7 @@ local function buildMenu()
     local scope = ns.Scope()
     local shown = math.min(#plans + 1, MENU_ROWS)
     offset = math.max(0, math.min(offset, #plans - (MENU_ROWS - 1)))
-    local allTime, anyLeft = 0, false
+    local allTime, anyLeft = 0, false ---@type number?, boolean
     for _, e in ipairs(plans) do
       if e.root then
         anyLeft = true
@@ -949,7 +954,7 @@ end
 -- A small planner toggle in the profession window's title bar, left of its minimize and close
 -- buttons, and "Add to Subassembly" at the bottom-left of the recipe details.
 local function addProfessionsButtons(f)
-  if not f or _G.SubassemblyProfessionsButton then return end
+  if not f or SubassemblyProfessionsButton then return end
   local b = CreateFrame("Button", "SubassemblyProfessionsButton", f)
   b:SetSize(18, 18)
   local neighbour = f.MaximizeMinimize or f.CloseButton
@@ -996,8 +1001,8 @@ function ns.UIDiagnostics()
     describe("CraftingPage", page),
     describe("CreateAllButton", page and page.CreateAllButton),
     describe("CreateMultipleInputBox", page and page.CreateMultipleInputBox),
-    describe("our toggle", _G.SubassemblyProfessionsButton),
-    describe("our add button", _G.SubassemblyAddRecipeButton),
+    describe("our toggle", SubassemblyProfessionsButton),
+    describe("our add button", SubassemblyAddRecipeButton),
   }
 end
 
