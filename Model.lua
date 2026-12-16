@@ -37,18 +37,32 @@ end
 
 function ns.Recalc()
   local ctx = ns.PlannerContext()
-  local model = { plans = {}, alloc = Planner.NewAllocation(), wanted = {} }
+  -- ctx carries the one price snapshot every view reads (Opportunities, Lists, the API too)
+  local model = { plans = {}, alloc = Planner.NewAllocation(), wanted = {}, ctx = ctx }
   local found = false
   for _, plan in ipairs(ns.Plans()) do if plan.id == scope then found = true end end
   if not found then scope = nil end
   model.scope = scope
   local function inScope(entry) return scope == nil or entry.plan.id == scope end
 
-  for _, plan in ipairs(ns.Plans()) do
+  local function build(plan)
     local ok, root = pcall(Planner.BuildTree, ctx, plan)
     if not ok then geterrorhandler()(root); root = nil end
-    model.plans[#model.plans + 1] = { plan = plan, root = root, unit = Planner.CraftUnit(ctx, plan.itemID, root) }
-    wantedFromTree(root, model.wanted)
+    return root
+  end
+  for _, plan in ipairs(ns.Plans()) do
+    model.plans[#model.plans + 1] = { plan = plan, root = build(plan) }
+  end
+  -- A quoted item's price depends on how many you buy. Price it once, for the total the plans
+  -- need across every branch, so each branch and the shopping list agree on one unit price.
+  model.priceQty = ns.PriceQuantities(model.plans)
+  if next(model.priceQty) then
+    ctx.snap.priceQty = model.priceQty
+    for _, entry in ipairs(model.plans) do entry.root = build(entry.plan) end
+  end
+  for _, entry in ipairs(model.plans) do
+    entry.unit = Planner.CraftUnit(ctx, entry.plan.itemID, entry.root)
+    wantedFromTree(entry.root, model.wanted)
   end
 
   local pool = ns.BuildPool(model.wanted)
@@ -137,8 +151,8 @@ function ns.PlanTools(model, _bags)
           elseif id and (bank[id] or 0) > 0 then t.where = "bank"; alloc.grab[id] = (alloc.grab[id] or 0) + 1
           elseif id and (incoming[id] or 0) > 0 then t.where = "incoming"; alloc.incoming[id] = (alloc.incoming[id] or 0) + 1
           elseif id then
-            local unit, source = ns.BuyUnit(id, 1)
-            local b = alloc.buy[id] or { qty = 0, unit = unit, source = source }
+            local unit, source, meta = model.ctx.buyUnit(id, 1)
+            local b = alloc.buy[id] or { qty = 0, unit = unit, source = source, meta = meta }
             b.qty, b.tool = b.qty + 1, true
             alloc.buy[id] = b
           else t.where = "unknown" end
@@ -226,6 +240,20 @@ ns.On("SUB_LOGIN", function()
   end
   C_Timer.After(1, ns.Invalidate)
 end)
+
+-- How many of each quoted item the plans' trees use (every plan, current choices): the
+-- quantity its live quote is walked for. Only items with a fresh quote's depth are listed;
+-- every other price is per unit whatever the quantity.
+-- every = true counts every item (what a quote should be asked for).
+function ns.PriceQuantities(entries, every)
+  local q = {}
+  for _, entry in ipairs(entries) do
+    Planner.Walk(entry.root, function(n)
+      if not n.isRoot and (every or ns.HasQuoteDepth(n.itemID)) then q[n.itemID] = (q[n.itemID] or 0) + n.qty end
+    end)
+  end
+  return q
+end
 
 -- Find the tree node for itemID in a plan's root (first match, display order).
 function ns.FindNode(root, itemID)

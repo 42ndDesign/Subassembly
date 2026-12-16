@@ -117,10 +117,11 @@ you can tell "no data" from "not ready".
   recipe used. Only recipes the player can use count: this character's, plus alts' when the
   player has "use alt recipes" turned on. `nil` when there is no usable recipe, or none that can
   be fully priced.
-- `buyNow`: what one unit costs to buy now. `source` is `"AH"`, `"vendor"` or `"quote"` (a live
-  auction quote).
+- `buyNow`: what one unit costs to buy now. `source` is `"AH"` (the price add-on's last scan),
+  `"vendor"` or `"quote"` (the lowest listing Subassembly saw at the Auction House, used until
+  the scan is newer). `nil` when the Auction House had none listed and no vendor sells it.
 - `sellNow`: what one unit sells for now, after the 5% AH cut, or the vendor price when that is
-  higher. `source` is `"AH"` or `"vendor"`.
+  higher. `source` is `"AH"`, `"quote"` or `"vendor"`, as for `buyNow`.
 
 Bank alts: `lastCrafted` and `avgCrafted` come from the craft log, which is account-wide, so they
 work on any character, including a bank alt with no professions. `makeNow` needs a usable recipe,

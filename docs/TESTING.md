@@ -38,6 +38,11 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] At the bank: the Next card says **Grab from bank**; it moves the listed stacks into your bags.
 - [ ] With FirstListing (or another add-on that reads your auctions) on: post an auction. Subassembly doesn't ask for your auctions again when the other add-on already has, and Lists still show the new auction as on the AH.
 - [ ] At the AH: the list gets quoted on open (chat says "live quotes updated"); rows show *live quote*.
+- [ ] Hover a bought part in the Tree: **price from** says *live quote, N min ago* (or *last scan, today*, *vendor*). Hover the top row: the sale price's source is under **Sells for**. Hover the Profit tile: it counts parts by source with the oldest, and names the sale price's source.
+- [ ] Wait 11 minutes after the quotes (or `/reload`): the prices don't jump back to the scan; tooltips still say *live quote, N min ago*. Then run an Auctionator scan: items whose scan price changed now say *last scan, today*.
+- [ ] Plan more of something than the AH lists (a thin market): Shopping says *only N listed* in orange; the Tree tooltip says how many are priced at the dearest listing.
+- [ ] Quote an item nobody is selling: Shopping says *none listed*; the Tree tooltip says *None listed at the AH*, and the part switches to Make if it has a recipe.
+- [ ] Opportunities and the Tree show the same cost for a part at the same moment (no quote arriving between).
 - [ ] While the quotes run (several items on the list), Post buttons (Blizzard's sell tab, Auctionator, FirstListing) stay greyed (at most a rare one-frame blink in Auctionator's); they come back once chat says "live quotes updated".
 - [ ] At the AH the Next card says **Search in Auctionator**: a "Subassembly" list appears in Auctionator's Shopping tab with quantities.
 - [ ] At a trade-goods vendor: the Next card's **Buy from vendor** buys the planned Flasks of Oil (if the vendor sells them),

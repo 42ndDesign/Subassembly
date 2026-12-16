@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.10.2
+
+Prices you can trust.
+
+- **A final product's sale value uses what you saw at the Auction House.** The product's own quote was fetched and then ignored: the sale value came from the last scan only. It now uses the lowest listing by someone else, so your own auction no longer counts as the price to beat.
+- **A live price doesn't fall back to an older scan after 10 minutes.** Subassembly keeps the lowest listing it saw for each item, with when it saw it, and uses it until your price add-on's scan has changed since. Only a quote's depth (how many at what price) still expires, and the window now redraws when it does, not at the next unrelated event.
+- **Short markets are priced as listed.** When the AH lists fewer than you need, the units listed are priced at their listing prices and the rest at the dearest listing. The Tree and Shopping say how many are listed. Before, the quote was dropped without a word and the scan price used. An item used in several branches or plans is priced once, for the total, and quoted for that total.
+- **"None listed" when the AH has none.** An item with no listings was priced at its old scan price as if you could buy it. Now it has no buy price (vendor items still do), the Tree and Shopping say *none listed*, and a sale value falls back to the scan. Searches wait for the client to load the item first, and a search with no answer is tried once more.
+- **Opportunities and the Tree agree.** Every view (Tree, Shopping, Opportunities, Lists, the public API) prices from one snapshot taken at each recalculation. Before, Opportunities read fresh prices on every redraw.
+- **Every price says where it came from.** Tree and Shopping tooltips show *live quote, 4 min ago*, *last scan, today* or *vendor*, and the plan's top row shows where the sale price came from. The Profit tile's tooltip counts the parts priced by each source, with the oldest, and names the sale price's source.
+
 ## v0.10.1
 
 - **The Tree's top row shows the whole plan's profit**, parts included, the same figure the Profit tile adds up. Before, it showed only the final craft with its parts at market price, so a plan could read as a loss there while the Profit tile and the rows below it showed a gain. The orange **!** still marks a plan whose final craft loses on its own, and hovering the row still breaks it down into the final craft and what making the parts adds.

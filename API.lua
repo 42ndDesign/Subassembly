@@ -124,17 +124,17 @@ local function avgCrafted(id)
 end
 
 local function makeNow(id)
-  local make, recipeID = ns.Planner.MakeCost(ns.PlannerContext(), id)
+  local make, recipeID = ns.Planner.MakeCost(ns.Prices(), id)
   if make then return { each = make, recipeID = recipeID } end
 end
 
 local function buyNow(id)
-  local buy, src = ns.BuyUnit(id, 1)
+  local buy, src = ns.Prices().buyUnit(id, 1)
   if buy then return { each = buy, source = src } end
 end
 
 local function sellNow(id)
-  local sell, src = ns.SellUnit(id)
+  local sell, src = ns.Prices().sellUnit(id)
   if sell then return { each = sell, source = src } end
 end
 
@@ -146,7 +146,7 @@ local COST_OF = { lastCrafted = lastCrafted, avgCrafted = avgCrafted, makeNow = 
 ---@field avgCrafted {each: number, window: "30 days"|"all time"}|nil
 ---@field makeNow {each: number, recipeID: number}|nil
 ---@field buyNow {each: number, source: "AH"|"vendor"|"quote"}|nil
----@field sellNow {each: number, source: "AH"|"vendor"}|nil
+---@field sellNow {each: number, source: "AH"|"vendor"|"quote"}|nil
 
 ---Every cost Subassembly knows for one unit of an item. Fields are nil when unknown.
 ---@param caller string your add-on's name
@@ -281,7 +281,7 @@ function api.GetOpportunities(caller, limit)
   local n = checkLimit(limit, 50, 500, "limit")
   if not ready then return nil end
   local out = {}
-  for _, r in ipairs(ns.Planner.Opportunities(ns.PlannerContext(), ns.KnownRecipes())) do
+  for _, r in ipairs(ns.Planner.Opportunities(ns.Prices(), ns.KnownRecipes())) do
     if r.profit then
       out[#out + 1] = { itemID = r.itemID, recipeID = r.recipeID, yield = r.yield, cost = round(r.cost),
         sell = round(r.sell), profit = round(r.profit), margin = r.margin, chainCost = round(r.chainCost),
