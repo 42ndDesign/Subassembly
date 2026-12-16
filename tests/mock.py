@@ -79,16 +79,37 @@ function FireEvent(e, ...)
   end
 end
 
--- ---------- timers ----------
-local timers = {}
-C_Timer = { After = function(_, fn) table.insert(timers, fn) end }
+-- ---------- timers and the clock ----------
+-- GetTime is a virtual clock that only moves with Advance. FlushTimers runs every timer at once,
+-- whatever its delay, without moving the clock (most tests only need "eventually").
+-- Advance(dt) moves the clock dt seconds and runs the timers that fall due, in order: for tests
+-- of what happens when.
+NOW = 1000
+local timers, seq = {}, 0
+C_Timer = { After = function(delay, fn) seq = seq + 1; table.insert(timers, { due = NOW + (delay or 0), seq = seq, fn = fn }) end }
 function FlushTimers(max)
   for _ = 1, (max or 200) do
     if #timers == 0 then return end
     local list = timers; timers = {}
-    for _, fn in ipairs(list) do fn() end
+    for _, t in ipairs(list) do t.fn() end
   end
 end
+function Advance(dt)
+  local target = NOW + dt
+  while true do
+    local best
+    for i, t in ipairs(timers) do
+      if t.due <= target + 1e-9 and (not best or t.due < timers[best].due
+        or (t.due == timers[best].due and t.seq < timers[best].seq)) then best = i end
+    end
+    if not best then break end
+    local t = table.remove(timers, best)
+    NOW = math.max(NOW, t.due)
+    t.fn()
+  end
+  NOW = target
+end
+function PendingTimers() return #timers end
 
 -- ---------- misc globals ----------
 UISpecialFrames = {}
@@ -107,7 +128,7 @@ securecallfunction = function(fn, ...)
   local ok, err = pcall(fn, ...)
   if not ok then table.insert(HANDLER_ERRORS, err) end
 end
-GetTime = function() return os.clock() end
+GetTime = function() return NOW end
 time = os.time
 date = os.date
 InCombatLockdown = function() return false end

@@ -411,4 +411,4 @@ function ns.PlanList(listID, full)
   return sum
 end
 
-ns.On("SUB_LISTS_CHANGED", function() if ns.RefreshWindow then ns.RefreshWindow() end end)
+ns.On("SUB_LISTS_CHANGED", function() if ns.RequestRedraw then ns.RequestRedraw() end end)

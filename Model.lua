@@ -92,6 +92,7 @@ function ns.Recalc()
   Planner.Settle(pool, opts, model.alloc) -- alts' needs, once this character's steps are served
 
   local bags = ns.BagCounts()
+  model.bags = bags -- what the bags held for this model: Inventory.lua compares new counts to it
   local me = ns.CharKey()
   model.steps = Planner.OrderedSteps(model.alloc)
   for _, step in ipairs(model.steps) do
@@ -163,9 +164,9 @@ function ns.PlanTools(model, _bags)
   end
 end
 
--- Debounced recalculation. While items are moving (Take from mail, Grab from bank) an item can
--- be briefly in neither place or both, so recalculation holds until the moves are done.
-local pending, held, dirty = false, 0, false
+-- Debounced recalculation. While items are moving (Take from mail, Grab from bank, a craft) an
+-- item can be briefly in neither place or both, so recalculation holds until the moves are done.
+local held, dirty = 0, false
 -- Alts' items you chose to keep (the Shopping tab's Buy on a mail row) leave the pool, so the
 -- planner buys instead. The choice lives on the plans it was made for (plan.keepOnAlt =
 -- { [charKey] = { [itemID] = true } }), so it ends with them: a new plan mails as usual.
@@ -209,22 +210,27 @@ function ns.SetKeepOnAlt(owner, itemID, on)
   ns.Invalidate()
 end
 
-function ns.HoldRecalc(on)
+-- settle: seconds to wait before recalculating, for the last bag update to land (default 0.6;
+-- 0 when the caller has already seen it land).
+function ns.HoldRecalc(on, settle)
   held = math.max(0, held + (on and 1 or -1))
   if held == 0 and dirty then
     dirty = false
-    C_Timer.After(0.6, ns.Invalidate) -- let the last bag update land
+    if settle == 0 then ns.Invalidate() else C_Timer.After(settle or 0.6, ns.Invalidate) end
   end
 end
 
+function ns.RecalcHeld() return held > 0 end
+
+-- Recalculate once things go quiet: 0.15 s after the last change, 0.5 s after the first at most.
+local recalcSoon = ns.Debounce(0.15, 0.5, function()
+  if held > 0 then dirty = true return end
+  if ns.char then ns.Recalc() end
+end)
+
 function ns.Invalidate()
   if held > 0 then dirty = true return end
-  if pending then return end
-  pending = true
-  C_Timer.After(0.15, function()
-    pending = false
-    if ns.char then ns.Recalc() end
-  end)
+  recalcSoon()
 end
 
 for _, ev in ipairs({ "SUB_PLAN_CHANGED", "SUB_INVENTORY_CHANGED", "SUB_RECIPES_CHANGED",
