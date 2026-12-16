@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.10.3
+
+- **No changes you'll see in game.** Subassembly is now type-checked against the WoW API on every change, so a misspelt API call, or a wrong argument to Auctionator, SkillUpForever or ForeverCore, is caught before a release, where before it could quietly stop a price or recipe from loading.
+
 ## v0.10.2
 
 Prices you can trust.
