@@ -7,7 +7,7 @@ be checked. Items marked **(probe)** depend on client behaviour nobody has confi
 test them with a throwaway probe add-on before building on them.
 
 Order of the releases: prices you can trust first, then fewer Auction House calls (the same code),
-then steady counts, then speed, then polish, then new features. Each release is small enough to
+then steady counts, then speed, then polish, then the Queue and Lists, then new features. Each release is small enough to
 ship on its own.
 
 ## What the research found
@@ -124,14 +124,24 @@ where the quantity is a real share of what's listed.
   crafting by hand breaks after Craft Next, change Craft Next to click the profession window's own
   Create button through a secure button, as SkillUpForever does.
 
-### v0.15 and after: features
+### v0.15.0: queue and lists
+
+Asked for on 2026-12-15.
+
+| # | Change | Where | Notes |
+|---|---|---|---|
+| 1 | **Craft time in the Queue.** Each step shows how long its crafts take (crafts x cast time), and the tab shows the time left for the whole queue and for what's ready now | `UITabs.lua:194`, `Recipes.lua:424` | The cast times are already read for the Tree's Time column; a step with no cast time shows ? |
+| 2 | **Profit in Lists.** Each list item shows what one craft earns, its margin and gold per hour at today's prices, and the list shows the total for what Restock would make. Items that lose money are marked | `UITabs.lua:526`, `Lists.lua:361`, `Planner.lua:586` | Same figures as Opportunities, from the same price snapshot (v0.10.2 item 5), so the two agree. The Restock profit gate below builds on this |
+| 3 | **Pick the step to craft.** Click a ready step in the Queue to make it the next one: Craft Next (button and key) crafts it, opening its profession first if needed. Ready steps can also be moved up and down; the order is kept until the plans change | `UITabs.lua:200`, `Queue.lua:26` | Today the order is fixed: deepest part first, the open profession first. Only steps with their materials in the bags can be picked, so a part is never skipped. Craft Next reads the choice at the moment of the press, as it reads the order now, so the secure button doesn't change |
+
+### v0.16 and after: features
 
 In the order I'd build them. Size: S a day or two, M about a week, L more.
 
 | Feature | Why | Size |
 |---|---|---|
 | **Cooldowns across alts.** Which transmutes and daily crafts are ready, on which character, and what each earns | Asked for in every crafting add-on; nothing installed here does it. Opportunities can rank them per day, not per hour | M |
-| **Restock only what pays.** A minimum profit or margin on Restock; the rest is listed as skipped | The most used TSM and CraftSim setting, as one field. It filters, so the "no rules" principle for the Tree is untouched | S |
+| **Restock only what pays.** A minimum profit or margin on Restock; the rest is listed as skipped | Uses the profit shown in Lists (v0.15). The most used TSM and CraftSim setting, as one field. It filters, so the "no rules" principle for the Tree is untouched | S |
 | **A price you set.** For an item with no AH price, or one you know better: used until you clear it, and marked wherever it's used | Ends "incomplete" plans | S |
 | **Tooltip lines.** "Plans need 40, you have 25" and "Costs 3g 20s to make" on any item | Cheap, visible everywhere | S |
 | **A price warning.** Mark a product whose lowest listing is far under its week's usual low (Auctionator's history): the price may be one stray auction | Protects profit figures without forecasting | S |
