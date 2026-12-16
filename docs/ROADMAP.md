@@ -6,9 +6,8 @@ crafting add-ons from Classic and retail. Each item says where in the code it co
 be checked. Items marked **(probe)** depend on client behaviour nobody has confirmed on Forever:
 test them with a throwaway probe add-on before building on them.
 
-Order of the releases: prices you can trust first, then fewer Auction House calls (the same code),
-then steady counts, then speed, then polish, then the Queue and Lists, then new features. Each release is small enough to
-ship on its own.
+Order of the releases: bug fixes first (prices, then counts), then everything else by impact, as
+rated in the table under Releases. Each release is small enough to ship on its own.
 
 ## What the research found
 
@@ -49,6 +48,38 @@ ship on its own.
 
 ## Releases
 
+Bug fixes come first. After them, the order follows impact: how often you meet the thing (every
+session, every AH visit, now and then), what it changes (which crafts you choose and what they
+earn, time spent, trust in the numbers), and how much work it is. Reordered on 2026-12-15.
+
+| Item | How often | What it changes | Size | Impact | Release |
+|---|---|---|---|---|---|
+| Pick the step to craft | Every crafting session | Today the order can't be changed at all | M | High | v0.11 |
+| Craft time in the Queue | Every crafting session | Know how long the session is before starting; the data is already read | S | High for its size | v0.11 |
+| Profit in Lists | Every restock | Restock plans whatever is short, including items that now lose money | M | High | v0.12 |
+| Restock only what pays | Every restock | The same, without reading each row | S | High | v0.12 |
+| Fewer AH calls: skip fresh, read others' answers, quote what matters | Every AH visit | Seconds to tens of seconds of waiting, and Post buttons held grey | M | High | v0.13 |
+| Whole plan in one AH call (probe) | Every AH visit | The first visit becomes fast too | M | High if the probe passes | v0.13 |
+| Every number explains itself, clear states | Whenever a figure looks wrong | Trust in profit figures; the top complaint about other add-ons | M | Medium | v0.14 |
+| A price you set | Whenever a part has no price | Ends "incomplete" plans | S | Medium | v0.14 |
+| A price warning | Now and then | Stops one stray auction passing for the market | S | Medium | v0.14 |
+| No more "item:1234", lists hold still | First open after login | Looks finished | S | Medium | v0.14 |
+| Cooldowns across alts | Daily, if you have cooldown recipes | Gold you'd otherwise forget to make | M | Medium (High with several alts) | v0.15 |
+| What each alt does next | Each alt login | Fewer wasted logins | M | Medium | v0.15 |
+| Lighter: prices looked up once, Opportunities kept | Constant, mostly unseen | Hitches with Opportunities open during a batch; little else to notice | M | Medium | v0.16 |
+| Saved variables, timers, work while closed | Login, `/reload` | Small | S | Low | v0.16 |
+| Tooltip lines | Constant | Convenience | S | Low to medium | later |
+| How many to buy | Each big purchase | Better buys on thin markets | L | Medium, costly | later |
+| Cost and profit in the profession window | Often | Auctionator already shows a panel there | M | Low | later |
+| More price sources, sharing ours | Rare | Only with those add-ons installed | S | Low | later |
+| Lists as text | Rare | Sharing, backups | S | Low | later |
+| Account and guild bank (probe) | Unknown | May not exist on Forever | M | Low | later |
+| Prices from outside the game | Each login | Hour-old prices with no calls; needs a program outside the game | L | Low for now | later |
+
+The Queue goes ahead of the AH calls on your say that the new items matter more, and because
+craft time is a day's work. If the AH wait hurts more in practice, swap v0.11 and v0.13: neither
+depends on the other.
+
 ### v0.10.2: prices you can trust
 
 The oddities in what a final product is worth come from five places.
@@ -64,7 +95,37 @@ The oddities in what a final product is worth come from five places.
 Also: show where each price came from and how old it is (live quote 4 min ago, last scan today,
 vendor) on the Profit tile and in the row tooltips, using our own timestamps.
 
-### v0.11.0: fewer Auction House calls
+### v0.10.3: steady counts
+
+Bug fixes: the counts that flicker while crafting and looting.
+
+| # | Problem | Where | Fix |
+|---|---|---|---|
+| 1 | **A craft is counted in two steps.** The plan's "made" goes up on the cast event; the bags are read about half a second later. In between the model has the new count and the old bags (or the reverse), so Shopping and the Queue jump | `Queue.lua:193`, `Inventory.lua:129`, `Model.lua:206` | After a cast, wait for the bags to settle (1 s at most), then apply both at once. During a batch, show the batch's progress and recalculate when it ends |
+| 2 | **Every bag change recalculates everything,** even loot no plan uses | `Inventory.lua:129` | Recalculate only when the count of an item a plan uses has changed (SkillUpForever does this) |
+| 3 | **The timers fire a fixed time after the first event,** not after the last one, so a long burst is cut in half | `Model.lua:206`, `Inventory.lua:129` | Wait for quiet, with a longest wait |
+| 4 | **A secret stack count is skipped,** so the item reads as fewer than you have **(probe: when does this happen?)** | `Inventory.lua:45` | Keep the last readable count. Don't recalculate in combat; do it once when combat ends |
+| 5 | **Vendor buying isn't held** the way Take from mail and Grab from bank are | `Logistics.lua:204` | Hold recalculation until the purchases land |
+| 6 | **Several redraws in one frame.** Batch, cast and model events each redraw the whole window | `UI.lua:819` | One redraw per frame |
+| 7 | The mock client gets a test for the order of events in a craft, so this can't come back unnoticed | `tests/` | |
+| 8 | **Crafted gear.** Check that quotes and scan prices are right for items with random suffixes ("of the Bear"): Auctionator keys those differently, and its suffix data raised an error on this install on 2026-12-15 | `Prices.lua:189` | Fix if the check fails |
+| 9 | **Craft Next and Blizzard's Create button (probe).** Run the taint check in TESTING.md | `Queue.lua:87` | If crafting by hand breaks after Craft Next, make Craft Next click the profession window's own Create button through a secure button, as SkillUpForever does |
+
+### v0.11.0: the Queue is yours
+
+| # | Change | Where | Notes |
+|---|---|---|---|
+| 1 | **Pick the step to craft.** Click a ready step in the Queue to make it the next one: Craft Next (button and key) crafts it, opening its profession first if needed. Ready steps can also be moved up and down; the order is kept until the plans change | `UITabs.lua:200`, `Queue.lua:26` | Today the order is fixed: deepest part first, the open profession first. Only steps with their materials in the bags can be picked, so a part is never skipped. Craft Next reads the choice at the moment of the press, as it reads the order now, so the secure button doesn't change |
+| 2 | **Craft time in the Queue.** Each step shows how long its crafts take (crafts x cast time), and the tab shows the time left for the whole queue and for what's ready now | `UITabs.lua:194`, `Recipes.lua:424` | The cast times are already read for the Tree's Time column; a step with no cast time shows ? |
+
+### v0.12.0: Lists that pay
+
+| # | Change | Where | Notes |
+|---|---|---|---|
+| 1 | **Profit in Lists.** Each list item shows what one craft earns, its margin and gold per hour at today's prices, and the list shows the total for what Restock would make. Items that lose money are marked | `UITabs.lua:526`, `Lists.lua:361`, `Planner.lua:586` | Same figures as Opportunities, from the same price snapshot (v0.10.2 item 5), so the two agree |
+| 2 | **Restock only what pays.** A minimum profit or margin on Restock; the rest is listed as skipped, with why | `Lists.lua:383` | The most used TSM and CraftSim setting, as one field. It filters Restock only, so the "no rules" principle for the Tree is untouched |
+
+### v0.13.0: fewer Auction House calls
 
 Today, opening the AH with a 25 item plan sends about 25 to 40 searches, and pressing Search in
 Auctionator then searches the same items again.
@@ -84,19 +145,29 @@ Staying current: items 1 to 3 cost nothing in freshness, since a price is only r
 young. Item 8 trades the exact walk of the listings for speed on small purchases; keep the walk
 where the quantity is a real share of what's listed.
 
-### v0.12.0: steady counts
+### v0.14.0: numbers you can check
 
-| # | Problem | Where | Fix |
-|---|---|---|---|
-| 1 | **A craft is counted in two steps.** The plan's "made" goes up on the cast event; the bags are read about half a second later. In between the model has the new count and the old bags (or the reverse), so Shopping and the Queue jump | `Queue.lua:193`, `Inventory.lua:129`, `Model.lua:206` | After a cast, wait for the bags to settle (1 s at most), then apply both at once. During a batch, show the batch's progress and recalculate when it ends |
-| 2 | **Every bag change recalculates everything,** even loot no plan uses | `Inventory.lua:129` | Recalculate only when the count of an item a plan uses has changed (SkillUpForever does this) |
-| 3 | **The timers fire a fixed time after the first event,** not after the last one, so a long burst is cut in half | `Model.lua:206`, `Inventory.lua:129` | Wait for quiet, with a longest wait |
-| 4 | **A secret stack count is skipped,** so the item reads as fewer than you have **(probe: when does this happen?)** | `Inventory.lua:45` | Keep the last readable count. Don't recalculate in combat; do it once when combat ends |
-| 5 | **Vendor buying isn't held** the way Take from mail and Grab from bank are | `Logistics.lua:204` | Hold recalculation until the purchases land |
-| 6 | **Several redraws in one frame.** Batch, cast and model events each redraw the whole window | `UI.lua:819` | One redraw per frame |
-| 7 | The mock client gets a test for the order of events in a craft, so this can't come back unnoticed | `tests/` | |
+- **Every number explains itself.** Hover a cost or profit to see each input, its source, its age
+  and the AH cut.
+- **Clear states.** Loading, no price, none listed, and stale each look different; a figure built
+  on a price older than a day says so.
+- **A price you set.** For an item with no AH price, or one you know better: used until you clear
+  it, and marked wherever it's used. Ends "incomplete" plans.
+- **A price warning.** Mark a product whose lowest listing is far under its week's usual low
+  (Auctionator's history): the price may be one stray auction. A flag, not a forecast.
+- **No more "item:1234".** Load the names of every recipe's output and reagents when a profession
+  is read, and keep them (`Util.lua:66`).
+- **Lists hold still.** Keep the scroll position and the selected row through a redraw; rows with
+  equal values keep their order.
 
-### v0.13.0: lighter
+### v0.15.0: alts and cooldowns
+
+- **Cooldowns across alts.** Which transmutes and daily crafts are ready, on which character, and
+  what each earns. Opportunities ranks them per day, not per hour. Nothing installed here does it.
+- **What each alt does next.** One view of every character's next step, and a line at login when
+  something is waiting for this one. Finishes the alt logistics added in v0.4.0.
+
+### v0.16.0: lighter
 
 | # | Problem | Where | Fix |
 |---|---|---|---|
@@ -107,49 +178,21 @@ where the quantity is a real share of what's listed.
 | 5 | **Saved variables are 2.2 MB.** Find which table it is (the craft log's limit is 20,000 crafts) and trim or pack it, keeping the fields craft-ledger reads | `CraftLog.lua:18` | Faster login and `/reload` |
 | 6 | `/sub perf`: time per recalculation, recalculations a minute, and the client's own profiler figures for the addon (`C_AddOnProfiler`) | new | Numbers to hold future releases to |
 
-### v0.14.0: polish
 
-- **No more "item:1234".** Load the names of every recipe's output and reagents when a profession
-  is read, and keep them (`Util.lua:66`).
-- **Clear states.** Loading, no price, none listed, and stale each look different; a figure built
-  on a price older than a day says so.
-- **Every number explains itself.** Hover a cost or profit to see each input, its source, its age
-  and the AH cut.
-- **Lists hold still.** Keep the scroll position and the selected row through a redraw; rows with
-  equal values keep their order.
-- **Crafted gear.** Check that quotes and scan prices are right for items with random suffixes
-  ("of the Bear"): Auctionator keys those differently, and its suffix data raised an error on this
-  install on 2026-12-15 (`Prices.lua:189`).
-- **Craft Next and Blizzard's Create button (probe).** Run the taint check in TESTING.md. If
-  crafting by hand breaks after Craft Next, change Craft Next to click the profession window's own
-  Create button through a secure button, as SkillUpForever does.
+Item 4 of v0.13 (one recalculation per quote run) and items 2 and 6 of v0.10.3 (no recalculation
+for loot no plan uses, one redraw per frame) are the largest savings and ship earlier.
 
-### v0.15.0: queue and lists
+### Later
 
-Asked for on 2026-12-15.
-
-| # | Change | Where | Notes |
-|---|---|---|---|
-| 1 | **Craft time in the Queue.** Each step shows how long its crafts take (crafts x cast time), and the tab shows the time left for the whole queue and for what's ready now | `UITabs.lua:194`, `Recipes.lua:424` | The cast times are already read for the Tree's Time column; a step with no cast time shows ? |
-| 2 | **Profit in Lists.** Each list item shows what one craft earns, its margin and gold per hour at today's prices, and the list shows the total for what Restock would make. Items that lose money are marked | `UITabs.lua:526`, `Lists.lua:361`, `Planner.lua:586` | Same figures as Opportunities, from the same price snapshot (v0.10.2 item 5), so the two agree. The Restock profit gate below builds on this |
-| 3 | **Pick the step to craft.** Click a ready step in the Queue to make it the next one: Craft Next (button and key) crafts it, opening its profession first if needed. Ready steps can also be moved up and down; the order is kept until the plans change | `UITabs.lua:200`, `Queue.lua:26` | Today the order is fixed: deepest part first, the open profession first. Only steps with their materials in the bags can be picked, so a part is never skipped. Craft Next reads the choice at the moment of the press, as it reads the order now, so the secure button doesn't change |
-
-### v0.16 and after: features
-
-In the order I'd build them. Size: S a day or two, M about a week, L more.
+Size: S a day or two, M about a week, L more.
 
 | Feature | Why | Size |
 |---|---|---|
-| **Cooldowns across alts.** Which transmutes and daily crafts are ready, on which character, and what each earns | Asked for in every crafting add-on; nothing installed here does it. Opportunities can rank them per day, not per hour | M |
-| **Restock only what pays.** A minimum profit or margin on Restock; the rest is listed as skipped | Uses the profit shown in Lists (v0.15). The most used TSM and CraftSim setting, as one field. It filters, so the "no rules" principle for the Tree is untouched | S |
-| **A price you set.** For an item with no AH price, or one you know better: used until you clear it, and marked wherever it's used | Ends "incomplete" plans | S |
 | **Tooltip lines.** "Plans need 40, you have 25" and "Costs 3g 20s to make" on any item | Cheap, visible everywhere | S |
-| **A price warning.** Mark a product whose lowest listing is far under its week's usual low (Auctionator's history): the price may be one stray auction | Protects profit figures without forecasting | S |
-| **More price sources, and sharing ours.** Sources that carry a timestamp (AuctionDB, ForeverLedger, NaowhForever); send our live quotes to SkillUpForever | Fresher prices for both add-ons, no extra calls | S |
-| **What each alt does next.** One view of every character's next step, and a line at login when something is waiting for this one | Finishes the alt logistics added in v0.4.0 | M |
-| **Lists as text.** Copy a list out and paste one in | Sharing, backups | S |
-| **Cost and profit in the profession window's recipe list** | Players expect it there (LilSparky's Workshop, CraftSim). Auctionator already shows a panel, so lower | M |
 | **How many to buy.** Using the listings a quote has walked: buy until the next unit costs more than making it | Only possible with live quotes; nobody on Forever has it | L |
+| **Cost and profit in the profession window's recipe list** | Players expect it there (LilSparky's Workshop, CraftSim). Auctionator already shows a panel, so lower | M |
+| **More price sources, and sharing ours.** Sources that carry a timestamp (AuctionDB, ForeverLedger, NaowhForever); send our live quotes to SkillUpForever | Fresher prices for both add-ons, no extra calls | S |
+| **Lists as text.** Copy a list out and paste one in | Sharing, backups | S |
 | **Account bank and guild bank as stock (probe)** | Only if the account bank exists on Forever | M |
 | **Prices from outside the game.** A small program writes the hourly Battle.net prices into a data file the addon loads | No AH calls at all for the long tail; an hour or more old, so never for quotes | L |
 
@@ -158,18 +201,19 @@ Not planned, as the requirements say: posting, a buying window of our own, price
 ## Before building: things to probe in game
 
 1. Does `C_AuctionHouse.SearchForItemKeys` answer on Forever, with how many keys, and does
-   Auctionator file the result? (Decides v0.11 item 8.)
-2. Do stack counts in the bags ever come back secret, and when: combat, instances? (v0.12 item 4.)
+   Auctionator file the result? (Decides v0.13 item 8.)
+2. Do stack counts in the bags ever come back secret, and when: combat, instances? (v0.10.3 item 4.)
 3. After Craft Next has crafted, does Blizzard's Create button still work on another recipe?
-   (v0.14.)
-4. In a craft, which arrives first: the crafted-result event or the bag update? (v0.12 item 1.)
-5. Which table makes up the 2.2 MB of saved variables? (v0.13 item 5.)
-6. Is the account bank available to players? (Features.)
+   (v0.10.3 item 9.)
+4. In a craft, which arrives first: the crafted-result event or the bag update? (v0.10.3 item 1.)
+5. Which table makes up the 2.2 MB of saved variables? (v0.16 item 5.)
+6. Is the account bank available to players? (Later.)
 
 ## Ready for 1.0 when
 
 - Every price shows its source and age, and the Tree, Opportunities and Lists agree.
 - A second AH visit within a few minutes sends no searches.
+- Restock never plans a craft that loses money unless you ask it to.
 - Counts don't move during a batch or while looting, except to their final value.
 - `/sub perf` shows recalculation under a few milliseconds for a typical set of plans.
 - The checks in TESTING.md pass, the taint check included.
