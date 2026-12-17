@@ -139,6 +139,12 @@ local function movePlans(from, to)
   from.plans = {}
 end
 
+-- A change to the plans drops the order set in the Queue: it was for the steps they had.
+function ns.PlansEdited()
+  ns.char.queueOrder, ns.db.shared.queueOrder = nil, nil
+  ns.Fire("SUB_PLAN_CHANGED")
+end
+
 -- At login with sharing on, this character's own plans join the shared list.
 function ns.SyncPlanBook()
   if ns.settings.useAltRecipes and #ns.char.plans > 0 then movePlans(ns.char, ns.db.shared) end
@@ -148,7 +154,7 @@ end
 -- back to this character (the others start empty), so nothing planned is lost.
 function ns.SetPlansShared(on)
   if on then movePlans(ns.char, ns.db.shared) else movePlans(ns.db.shared, ns.char) end
-  ns.Fire("SUB_PLAN_CHANGED")
+  ns.PlansEdited()
 end
 
 -- Returns the plan and whether it was created (false: an existing plan was raised).
@@ -160,7 +166,7 @@ function ns.AddPlan(itemID, qty, addedBy)
   for _, p in ipairs(ns.Plans()) do
     if p.itemID == itemID then
       p.qty = p.qty + qty
-      ns.Fire("SUB_PLAN_CHANGED")
+      ns.PlansEdited()
       return p, false
     end
   end
@@ -169,22 +175,23 @@ function ns.AddPlan(itemID, qty, addedBy)
     addedBy = addedBy }
   book.nextPlanID = book.nextPlanID + 1
   table.insert(book.plans, plan)
-  ns.Fire("SUB_PLAN_CHANGED")
+  ns.PlansEdited()
   return plan, true
 end
 
-function ns.RemovePlan(id)
+-- finished: the plan was cleared because it's done, which keeps the Queue's order.
+function ns.RemovePlan(id, finished)
   for i, p in ipairs(ns.Plans()) do
     if p.id == id then table.remove(ns.Plans(), i) break end
   end
-  ns.Fire("SUB_PLAN_CHANGED")
+  if finished then ns.Fire("SUB_PLAN_CHANGED") else ns.PlansEdited() end
 end
 
 function ns.SetPlanQty(id, qty)
   for _, p in ipairs(ns.Plans()) do
     if p.id == id then p.qty = math.max(p.made or 0, math.floor(qty)) end
   end
-  ns.Fire("SUB_PLAN_CHANGED")
+  ns.PlansEdited()
 end
 
 -- choice = "buy" | "make" | nil (back to automatic)
@@ -192,12 +199,12 @@ function ns.SetOverride(planID, itemID, choice)
   for _, p in ipairs(ns.Plans()) do
     if p.id == planID then p.overrides[itemID] = choice end
   end
-  ns.Fire("SUB_PLAN_CHANGED")
+  ns.PlansEdited()
 end
 
 function ns.ClearAllPlans()
   wipe(ns.Plans())
-  ns.Fire("SUB_PLAN_CHANGED")
+  ns.PlansEdited()
 end
 
 function ns.ClearFinishedPlans()
@@ -206,7 +213,7 @@ function ns.ClearFinishedPlans()
     local p = plans[i]
     if (p.made or 0) >= p.qty then table.remove(plans, i) end
   end
-  ns.Fire("SUB_PLAN_CHANGED")
+  ns.PlansEdited()
 end
 
 -- ---------------------------------------------------------------------------------------------

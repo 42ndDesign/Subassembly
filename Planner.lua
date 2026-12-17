@@ -484,6 +484,32 @@ function Planner.OrderedSteps(alloc)
   return list
 end
 
+-- The steps in an order the player set (ids: recipeIDs, first to last). A step the order doesn't
+-- name (new since it was set) goes just before the first named step that followed it in `list`.
+function Planner.ApplyOrder(list, ids)
+  if not ids or #ids == 0 then return list end
+  local byID, placed, out = {}, {}, {}
+  for _, s in ipairs(list) do byID[s.recipeID] = s end
+  for _, id in ipairs(ids) do
+    local s = byID[id]
+    if s and not placed[s] then out[#out + 1] = s; placed[s] = true end
+  end
+  for i, s in ipairs(list) do
+    if not placed[s] then
+      local at = #out + 1
+      for j = i + 1, #list do
+        if placed[list[j]] then
+          for k, o in ipairs(out) do if o == list[j] then at = k break end end
+          break
+        end
+      end
+      table.insert(out, at, s)
+      placed[s] = true
+    end
+  end
+  return out
+end
+
 -- Shopping rows sorted by total cost (unpriced last): { {itemID=, qty=, unit=, total=, source=, meta=} }
 function Planner.ShoppingRows(alloc)
   local rows = {}

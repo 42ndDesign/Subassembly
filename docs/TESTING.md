@@ -78,6 +78,16 @@ Report back which of the bold questions failed.
       Loot something a plan uses: its count updates.
 - [ ] Buy planned reagents with Buy from vendor. **The shopping list updates once,** not row by row.
 
+## The Queue is yours (v0.11.0)
+- [ ] Plan something with parts from two professions, with materials for steps in both. In the Queue,
+      click a ready step in the profession that isn't open. **Does it move to the top, and does Craft
+      Next (button and key) open its profession and then craft it?**
+- [ ] Move a ready step with its arrows. Steps without their materials have no arrows and ignore clicks.
+      `/reload`: **is your order still there?** Change a plan's quantity: the planner's order comes back.
+- [ ] Set an order, then click **Planner order**: the planner's order comes back.
+- [ ] **Does each step show a time, and the header the time left and the time ready now?** Compare one
+      step with the Tree's Time column for the same part.
+
 ## Craft log
 - [ ] Craft 3 of something (a batch), `/reload`, then check `SubassemblyDB.craftLog` in `WTF/Account/<account>/SavedVariables/Subassembly.lua`: 3 entries, right recipe (`r`), output (`o`), character (`c`) and reagents (`g`).
 - [ ] Their `y` says `"result"` (the client's crafted-result event arrived after the cast). If it says `"yield"`, the event doesn't fire or comes before the cast on this client: counts fall back to the recipe's yield.

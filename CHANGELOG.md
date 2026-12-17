@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.11.0 (unreleased)
+
+The Queue is yours.
+
+- **Pick the step to craft.** Click a ready step in the Queue to make it the next one: Craft Next (button and key) crafts it, opening its profession first if needed. The arrows on a ready step move it up or down. Only steps with their materials in your bags can be picked or moved, so a part is never skipped. Your order is kept until you change the plans (add one, change a quantity, switch Buy or Make); a plan cleared because it's finished keeps it. **Planner order** puts the planner's order back.
+- **Craft time in the Queue.** Each step shows how long its crafts take (crafts x cast time), and the tab shows the time left for the whole queue and for what you can craft now. A step with no cast time shows ?.
+
 ## v0.10.4
 
 Steady counts.

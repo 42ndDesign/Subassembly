@@ -202,23 +202,59 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Queue: the craft order
 -- ---------------------------------------------------------------------------------------------
+local function arrowButton(row, dir)
+  local b = CreateFrame("Button", nil, row)
+  b:SetSize(16, 16)
+  local tex = "Interface\\Buttons\\Arrow-" .. dir .. "-"
+  b:SetNormalTexture(tex .. "Up")
+  b:SetPushedTexture(tex .. "Down")
+  b:SetDisabledTexture(tex .. "Disabled")
+  b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+  return b
+end
+
 function ns.BuildQueuePage(page, width)
-  page.hint = "Parts first, one profession at a time."
   local keyText = W.Text(page, "GameFontHighlightSmall")
   keyText:SetPoint("TOPLEFT", 4, -6)
-  keyText:SetWidth(width - 8)
+  local reset = W.FlatButton(page, "Planner order", 96, 20, "quiet")
+  reset:SetPoint("TOPRIGHT", 0, -1)
+  reset:SetScript("OnClick", ns.ResetQueueOrder)
+  W.Tip(reset, "Planner order", "Forget the order you set: parts first, one profession at a time.")
+  page.reset = reset
+  local times = W.Text(page, "GameFontHighlightSmall", "RIGHT")
+  times:SetWidth(150)
+  page.times = times
+  local timesTip = CreateFrame("Frame", nil, page)
+  timesTip:SetAllPoints(times)
+  timesTip:SetScript("OnLeave", GameTooltip_Hide)
 
   local list = W.List(page, 20, 15, width, function(row)
     row.num = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.num:SetPoint("LEFT", 0, 0); row.num:SetWidth(16)
     row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(14, 14); row.icon:SetPoint("LEFT", 22, 0)
     row.status = W.Text(row, nil, "RIGHT"); row.status:SetPoint("RIGHT", 0, 0); row.status:SetWidth(132)
     row.crafts = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.crafts:SetPoint("RIGHT", row.status, "LEFT", -4, 0); row.crafts:SetWidth(32)
+    row.time = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.time:SetPoint("RIGHT", row.crafts, "LEFT", -4, 0); row.time:SetWidth(48)
+    row.down = arrowButton(row, "Down"); row.down:SetPoint("RIGHT", row.time, "LEFT", -6, 0)
+    row.up = arrowButton(row, "Up"); row.up:SetPoint("RIGHT", row.down, "LEFT", 0, 0)
     row.name = W.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-    row.name:SetPoint("RIGHT", row.crafts, "LEFT", -4, 0)
+    row.name:SetPoint("RIGHT", row.up, "LEFT", -4, 0)
     row:SetScript("OnLeave", GameTooltip_Hide)
+    row.up:SetScript("OnLeave", GameTooltip_Hide)
+    row.down:SetScript("OnLeave", GameTooltip_Hide)
   end, function(row, step, i)
+    local steps = ns.model and ns.model.steps or {}
+    local pickable = ns.CanPickStep(step) and not ns.batch
     row.num:SetText(i)
+    row.up:SetShown(pickable); row.down:SetShown(pickable)
+    row.up:SetEnabled(i > 1); row.down:SetEnabled(i < #steps)
+    row.up:SetScript("OnClick", function() ns.MoveStep(step.recipeID, -1) end)
+    row.down:SetScript("OnClick", function() ns.MoveStep(step.recipeID, 1) end)
+    row.up:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText("Move up", 1, 1, 1); GameTooltip:Show() end)
+    row.down:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText("Move down", 1, 1, 1); GameTooltip:Show() end)
+    row:SetScript("OnClick", pickable and function() ns.PickStep(step.recipeID) end or nil)
+    local cast = ns.CastSeconds(step.recipeID)
+    row.time:SetText(ns.Duration(cast and cast * step.crafts))
     row.icon:SetTexture(step.recipe.output and ns.ItemIcon(step.recipe.output) or step.recipe.icon)
     row.name:SetText(step.recipe.name or "?")
     row.crafts:SetText("×" .. step.crafts)
@@ -232,10 +268,12 @@ function ns.BuildQueuePage(page, width)
     else status = "|cff999999needs materials|r" end
     row.status:SetText(status)
     row:SetScript("OnEnter", function(self)
-      local lines = { { "Profession", step.prof or "?" } }
+      local lines = { { "Profession", step.prof or "?" },
+        { "Craft time", cast and ("%s (%d x %gs)"):format(ns.Duration(cast * step.crafts, true), step.crafts, cast) or "?" } }
       for _, g in ipairs(step.recipe.reagents) do
         lines[#lines + 1] = { ns.ItemName(g[1]), g[2] * step.crafts }
       end
+      if pickable then lines[#lines + 1] = "|cff88bbffClick to craft it next.|r" end
       W.ItemTooltip(self, step.recipe.output, lines)
     end)
   end)
@@ -244,8 +282,31 @@ function ns.BuildQueuePage(page, width)
   function page:Refresh()
     local key = GetBindingKey("CLICK SubassemblyCraftButton:LeftButton")
     keyText:SetText(key and ("Craft Next key: |cffffffff" .. key .. "|r")
-      or "Bind Craft Next: Esc > Options > Keybindings > AddOns")
-    list:SetData(ns.model and ns.model.steps or {})
+      or "Bind Craft Next: Keybindings > AddOns")
+    local steps = ns.model and ns.model.steps or {}
+    local ordered = ns.QueueOrder() ~= nil
+    reset:SetShown(ordered)
+    times:ClearAllPoints()
+    if ordered then times:SetPoint("RIGHT", reset, "LEFT", -8, 0) else times:SetPoint("TOPRIGHT", -4, -6) end
+    keyText:SetWidth(width - 8 - 150 - (ordered and 104 or 0))
+    local all, ready, unknown = ns.QueueTimes(steps)
+    local more = unknown > 0 and "+?" or ""
+    times:SetText(#steps > 0 and ("%s%s |cffaaaaaaleft ·|r %s |cffaaaaaaready|r"):format(
+      ns.Duration(all, true), more, ns.Duration(ready, true)) or "")
+    timesTip:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("Craft time", 1, 1, 1)
+      GameTooltip:AddLine("Crafts x cast time for every step, and for what you can craft now with what's in your bags.",
+        nil, nil, nil, true)
+      if unknown > 0 then
+        GameTooltip:AddLine(("%d step%s with no cast time %s left out (+?)."):format(unknown,
+          unknown == 1 and "" or "s", unknown == 1 and "is" or "are"), 1, 0.5, 0.25, true)
+      end
+      GameTooltip:Show()
+    end)
+    page.hint = ordered and "Your order: Craft Next follows it. Planner order puts it back."
+      or "Parts first, one profession at a time. Click a ready step to craft it next."
+    list:SetData(steps)
   end
 end
 

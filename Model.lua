@@ -94,7 +94,7 @@ function ns.Recalc()
   local bags = ns.BagCounts()
   model.bags = bags -- what the bags held for this model: Inventory.lua compares new counts to it
   local me = ns.CharKey()
-  model.steps = Planner.OrderedSteps(model.alloc)
+  model.steps = Planner.ApplyOrder(Planner.OrderedSteps(model.alloc), ns.QueueOrder())
   for _, step in ipairs(model.steps) do
     step.prof = step.recipe.prof
     step.mine = step.crafter == me

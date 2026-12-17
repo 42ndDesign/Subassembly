@@ -1,8 +1,8 @@
 -- The craft queue driver. "Craft Next" (a secure button with a key binding) works through
--- ns.model.steps in order: if the step's profession window isn't open, the press opens it;
--- otherwise the press crafts the whole batch you can make right now. Forever needs a press per
--- batch, because CraftRecipe only works from a key or button press. Also counts finished items
--- toward their plans.
+-- ns.model.steps in order (the planner's, or one the player set): if the step's profession
+-- window isn't open, the press opens it; otherwise the press crafts the whole batch you can make
+-- right now. Forever needs a press per batch, because CraftRecipe only works from a key or button
+-- press. Also counts finished items toward their plans.
 local _, ns = ...
 
 local C = C_TradeSkillUI
@@ -22,6 +22,79 @@ function ns.IsProfessionOpen(profKey)
   return ns.SameProfession(current, profKey) or ns.SameProfession(windowName, profKey)
 end
 
+-- ---------------------------------------------------------------------------------------------
+-- An order the player set: a ready step picked to craft next, or moved up or down. Kept with
+-- the plans (recipeIDs, first to last) until they change; Model.lua applies it to model.steps.
+-- ---------------------------------------------------------------------------------------------
+function ns.QueueOrder()
+  local book = ns.char and ns.PlanBook()
+  return book and book.queueOrder
+end
+
+-- Only a step with its materials in the bags can be picked or moved, so a part is never skipped.
+function ns.CanPickStep(step)
+  return step and step.mine and step.ready > 0 or false
+end
+
+local function setOrder(steps)
+  local ids = {}
+  for i, s in ipairs(steps) do ids[i] = s.recipeID end
+  ns.PlanBook().queueOrder = ids
+  ns.Fire("SUB_QUEUE_ORDER")
+end
+
+local function indexOf(recipeID)
+  for i, s in ipairs(ns.model and ns.model.steps or {}) do
+    if s.recipeID == recipeID then return i, s end
+  end
+end
+
+-- Make a ready step the next one Craft Next crafts.
+function ns.PickStep(recipeID)
+  local i, step = indexOf(recipeID)
+  if not ns.CanPickStep(step) or ns.batch then return false end
+  local steps = ns.model.steps
+  table.remove(steps, i)
+  table.insert(steps, 1, step)
+  setOrder(steps)
+  return true
+end
+
+-- Move a ready step one place up (-1) or down (1).
+function ns.MoveStep(recipeID, delta)
+  local i, step = indexOf(recipeID)
+  local steps = ns.model and ns.model.steps
+  local j = i and i + delta
+  if not ns.CanPickStep(step) or not steps[j] or ns.batch then return false end
+  steps[i], steps[j] = steps[j], steps[i]
+  setOrder(steps)
+  return true
+end
+
+-- Back to the planner's order.
+function ns.ResetQueueOrder()
+  local book = ns.PlanBook()
+  if not book.queueOrder then return end
+  book.queueOrder = nil
+  ns.Invalidate()
+end
+
+-- Craft time for the queue: every step's crafts, and what's ready now (yours). unknown: steps
+-- with no cast time, left out of the sums.
+function ns.QueueTimes(steps)
+  local all, ready, unknown = 0, 0, 0
+  for _, s in ipairs(steps or {}) do
+    local cast = ns.CastSeconds(s.recipeID)
+    if cast then
+      all = all + cast * s.crafts
+      if s.mine then ready = ready + cast * math.min(s.ready, s.crafts) end
+    else
+      unknown = unknown + 1
+    end
+  end
+  return all, ready, unknown
+end
+
 -- The next action: { kind = "craft"|"open"|"wait"|"done", step=, n=, reason= }
 function ns.NextAction()
   local model = ns.model
@@ -35,6 +108,21 @@ function ns.NextAction()
         math.min(b.done + 1, b.total), b.total, b.name) }
   end
   if UnitCastingInfo and UnitCastingInfo("player") then return { kind = "wait", reason = "Crafting..." } end
+
+  -- An order you set: the first ready step in it, opening its profession first if needed.
+  if ns.QueueOrder() then
+    for _, step in ipairs(model.steps) do
+      if ns.CanPickStep(step) then
+        if not ns.IsProfessionOpen(step.prof) then return { kind = "open", step = step, reason = "Open " .. step.prof } end
+        local station = ns.MissingStation(step.recipeID)
+        if station then
+          return { kind = "wait", step = step, station = station,
+            reason = step.recipe.name .. " is made at " .. ns.Article(station) .. "." }
+        end
+        return { kind = "craft", step = step, n = math.min(step.ready, step.crafts) }
+      end
+    end
+  end
 
   -- Anything ready in the open profession first, so we don't switch windows needlessly.
   -- A step whose station (Anvil, Forge) you're not at waits; the client only says while it's open.
@@ -246,7 +334,7 @@ local function credit(itemID, qty)
   if p.made >= p.qty then
     local cleared = ns.settings.autoClearFinished
     ns.Print(("finished %d x %s%s."):format(p.qty, ns.ItemName(itemID), cleared and " (plan cleared)" or ""))
-    if cleared then ns.RemovePlan(p.id) return end -- fires SUB_PLAN_CHANGED
+    if cleared then ns.RemovePlan(p.id, true) return end -- fires SUB_PLAN_CHANGED
   end
   ns.Fire("SUB_PLAN_CHANGED")
 end
