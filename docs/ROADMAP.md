@@ -1,8 +1,8 @@
 # Subassembly roadmap (proposed 2026-12-15, at v0.10.1)
 
 **Status, 2026-12-16 (at v0.10.3):** v0.10.2 is shipped. v0.10.3 went out as the LuaLS type
-check (no change in game), so "steady counts" moves to v0.10.4. Shipped items are marked
-**Done** below.
+check (no change in game), so "steady counts" moved to v0.10.4, which is built and checked in
+game. Shipped items are marked **Done** below.
 
 A proposal, not a commitment. It comes from a read of the whole addon, a survey of the other
 add-ons installed on the Forever client, research into the client's limits, and a comparison with
@@ -106,19 +106,19 @@ vendor) on the Profit tile and in the row tooltips, using our own timestamps.
 LuaLS checks every change against the WoW API annotations, with stubs for Auctionator,
 SkillUpForever and ForeverCore (PR #6). No change in game.
 
-### v0.10.4: steady counts
+### v0.10.4: steady counts (Done)
 
 Bug fixes: the counts that flicker while crafting and looting.
 
 | # | Problem | Where | Fix |
 |---|---|---|---|
-| 1 | **A craft is counted in two steps.** (Probed 2026-12-16: cast succeeded, then the result 0 to 0.2 s later, then the bags 0.1 to 0.8 s after the cast; `GetRemainingRecasts` at a cast's end is the casts still to come.) The plan's "made" goes up on the cast event; the bags are read about half a second later. In between the model has the new count and the old bags (or the reverse), so Shopping and the Queue jump | `Queue.lua:193`, `Inventory.lua:129`, `Model.lua:206` | After a cast, wait for the bags to settle (1 s at most), then apply both at once. During a batch, show the batch's progress and recalculate when it ends |
-| 2 | **Every bag change recalculates everything,** even loot no plan uses | `Inventory.lua:129` | Recalculate only when the count of an item a plan uses has changed (SkillUpForever does this) |
-| 3 | **The timers fire a fixed time after the first event,** not after the last one, so a long burst is cut in half | `Model.lua:206`, `Inventory.lua:129` | Wait for quiet, with a longest wait |
+| 1 | **Done.** **A craft is counted in two steps.** (Probed 2026-12-16: cast succeeded, then the result 0 to 0.2 s later, then the bags 0.1 to 0.8 s after the cast; `GetRemainingRecasts` at a cast's end is the casts still to come.) The plan's "made" goes up on the cast event; the bags are read about half a second later. In between the model has the new count and the old bags (or the reverse), so Shopping and the Queue jump | `Queue.lua:193`, `Inventory.lua:129`, `Model.lua:206` | After a cast, wait for the bags to settle (1 s at most), then apply both at once. During a batch, show the batch's progress and recalculate when it ends |
+| 2 | **Done.** **Every bag change recalculates everything,** even loot no plan uses | `Inventory.lua:129` | Recalculate only when the count of an item a plan uses has changed (SkillUpForever does this) |
+| 3 | **Done.** **The timers fire a fixed time after the first event,** not after the last one, so a long burst is cut in half | `Model.lua:206`, `Inventory.lua:129` | Wait for quiet, with a longest wait |
 | 4 | **Dropped (2026-12-16).** ~~A secret stack count is skipped~~. Probed: 132 bag reads while crafting and looting, none secret. Combat doesn't matter for a crafting add-on: the window closes in combat | `Inventory.lua` | |
-| 5 | **Vendor buying isn't held** the way Take from mail and Grab from bank are | `Logistics.lua:204` | Hold recalculation until the purchases land |
-| 6 | **Several redraws in one frame.** Batch, cast and model events each redraw the whole window | `UI.lua:819` | One redraw per frame |
-| 7 | The mock client gets a test for the order of events in a craft, so this can't come back unnoticed | `tests/` | |
+| 5 | **Done.** **Vendor buying isn't held** the way Take from mail and Grab from bank are | `Logistics.lua:204` | Hold recalculation until the purchases land |
+| 6 | **Done.** **Several redraws in one frame.** Batch, cast and model events each redraw the whole window | `UI.lua:819` | One redraw per frame |
+| 7 | **Done** (`tests/counts.py`). The mock client gets a test for the order of events in a craft, so this can't come back unnoticed | `tests/` | |
 | 8 | **Dropped (2026-12-16).** ~~Crafted gear with random suffixes~~. Probed: a variant carries a bonus ID (12731 for "of Stamina"), its AH key a different `itemSuffix` (14311), and a search with `MakeItemKey(itemID)` (suffix 0) finds none listed, while the exact key finds the listings. Auctionator prices all variants as one item. Not fixed: no plan crafts random-suffix items, and a fallback search would cost AH calls for nothing | `Prices.lua` | Revisit only if such a craft is ever planned |
 | 9 | **Passed (2026-12-16).** Craft Next and Blizzard's Create button: after Craft Next crafted, Create still worked on another recipe, and no blocked actions were reported | `Queue.lua:87` | If crafting by hand breaks after Craft Next, make Craft Next click the profession window's own Create button through a secure button, as SkillUpForever does |
 
