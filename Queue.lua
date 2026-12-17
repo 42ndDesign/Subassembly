@@ -75,6 +75,55 @@ end
 
 local started = {} -- [recipeID] = true while a batch we started is running
 
+-- A craft changes the plan's count (on its cast or result event) and the bags (a moment later,
+-- in their own event). Recalculating between the two shows half a craft, so recalculation is
+-- held from the cast's start until the bags have settled after its last cast: once for a single
+-- craft, once for a whole batch (ours, or the profession window's Create All).
+local NEXT_CAST, SETTLE = 6, 2 -- seconds: the longest gap between casts; the longest wait after the last
+-- on: holding. settling: the last cast is done. bagsIn: the bags have settled since the last cast.
+local crafting = { on = false, token = 0, settling = false, bagsIn = false }
+-- [itemID] = casts waiting for their result event (counted from the cast if it doesn't come)
+local awaiting = {}
+local function awaitingAny()
+  for _, n in pairs(awaiting) do if n > 0 then return true end end
+  return false
+end
+
+local function releaseCrafting()
+  if not crafting.on then return end
+  crafting.on, crafting.settling = false, false
+  crafting.token = crafting.token + 1
+  ns.HoldRecalc(false, 0) -- the bags are in (or we gave up waiting): recalculate now
+end
+
+-- Hold recalculation for up to `seconds` (a later call moves the limit).
+local function holdCrafting(seconds)
+  if not crafting.on then crafting.on = true; ns.HoldRecalc(true) end
+  crafting.settling = false
+  crafting.token = crafting.token + 1
+  local mine = crafting.token
+  C_Timer.After(seconds, function() if crafting.token == mine then releaseCrafting() end end)
+end
+
+-- Release when the last cast is done, its bag update has settled and its count is in.
+local function releaseIfSettled()
+  if crafting.settling and crafting.bagsIn and not awaitingAny() then releaseCrafting() end
+end
+
+-- The last cast is done: release once everything has landed (SETTLE seconds at most).
+local function settleCrafting()
+  if not crafting.on then return end
+  holdCrafting(SETTLE)
+  crafting.settling = true
+  releaseIfSettled()
+end
+ns.On("SUB_BAGS_SETTLED", function()
+  if crafting.on then crafting.bagsIn = true; releaseIfSettled() end
+end)
+function ns.CraftHoldActive() return crafting.on end -- for tests
+
+local function isRecipe(spellID) return spellID and ns.db and ns.db.recipes[spellID] ~= nil end
+
 local function craft(step, n)
   if not C or not C.CraftRecipe then
     ns.Print("this client has no C_TradeSkillUI.CraftRecipe.")
@@ -84,6 +133,7 @@ local function craft(step, n)
   ns.lastCraft = { recipeID = step.recipeID, n = n, t = GetTime() }
   ns.batch = { recipeID = step.recipeID, step = step, name = step.recipe.name or "?", total = n, done = 0,
     t = GetTime() }
+  holdCrafting(NEXT_CAST)
   C.CraftRecipe(step.recipeID, n)
   ns.Fire("SUB_BATCH_CHANGED")
   return true
@@ -187,7 +237,6 @@ end
 
 -- Finished items count toward their plan. TRADE_SKILL_ITEM_CRAFTED_RESULT has the real quantity;
 -- if it doesn't arrive, the cast itself counts the recipe's yield.
-local awaiting = {}
 local sawResult = false
 
 local function credit(itemID, qty)
@@ -220,6 +269,7 @@ ns.On("TRADE_SKILL_ITEM_CRAFTED_RESULT", function(data)
   if countsCasts(itemID) then return end -- counted by the cast
   if awaiting[itemID] and awaiting[itemID] > 0 then awaiting[itemID] = awaiting[itemID] - 1 end
   credit(itemID, qty or 1)
+  releaseIfSettled()
 end)
 
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
@@ -237,47 +287,62 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
       if awaiting[out] and awaiting[out] > 0 then
         awaiting[out] = awaiting[out] - 1
         credit(out, math.max(1, math.floor(r.yield or 1)))
+        releaseIfSettled()
       end
     end)
   end
+  local remaining = C and C.GetRemainingRecasts and ns.plain(C.GetRemainingRecasts()) or 0
   if started[spellID] then
     local b = ns.batch
     if b and b.recipeID == spellID then b.done, b.t = b.done + 1, GetTime() end
-    local remaining = C and C.GetRemainingRecasts and ns.plain(C.GetRemainingRecasts()) or 0
     if remaining == 0 or (b and b.done >= b.total) then
       started[spellID] = nil
       ns.batch = nil
+      remaining = 0
       ns.Invalidate()
       ns.Fire("SUB_BATCH_DONE", spellID)
     end
     ns.Fire("SUB_BATCH_CHANGED")
   end
+  if isRecipe(spellID) then
+    crafting.bagsIn = false -- wait for this cast's bag update
+    -- more casts to come (our batch, or Create All): keep holding until the next one
+    if remaining > 0 then holdCrafting(NEXT_CAST) else settleCrafting() end
+  end
 end)
 
 local function stopBatch(unit, _, spellID)
   spellID = ns.plain(spellID)
-  if unit == "player" and spellID and started[spellID] then
+  if unit ~= "player" or not spellID then return end
+  if started[spellID] then
     started[spellID] = nil
     ns.batch = nil
     ns.Invalidate()
     ns.Fire("SUB_BATCH_CHANGED")
   end
+  -- nothing was used up by the stopped cast; anything already made settles as usual
+  if isRecipe(spellID) then settleCrafting() end
 end
 -- Safety net: a batch that stopped without telling us (no cast for a while) ends.
 local function watchBatch()
   local b = ns.batch
-  if b and GetTime() - b.t > 6 and not (UnitCastingInfo and UnitCastingInfo("player")) then
+  if b and GetTime() - b.t > NEXT_CAST and not (UnitCastingInfo and UnitCastingInfo("player")) then
     started[b.recipeID] = nil
     ns.batch = nil
     ns.Invalidate()
     ns.Fire("SUB_BATCH_CHANGED")
+    settleCrafting()
   end
   C_Timer.After(2, watchBatch)
 end
 ns.On("SUB_LOGIN", function() C_Timer.After(2, watchBatch) end)
 ns.On("UNIT_SPELLCAST_START", function(unit, _, spellID)
+  if unit ~= "player" then return end
+  spellID = ns.plain(spellID)
   local b = ns.batch
-  if unit == "player" and b and ns.plain(spellID) == b.recipeID then b.t = GetTime() end
+  if b and spellID == b.recipeID then b.t = GetTime() end
+  -- hold from the start of every craft: its events may come in any order
+  if isRecipe(spellID) then holdCrafting((ns.CastSeconds(spellID) or 3) + NEXT_CAST) end
 end)
 ns.On("UNIT_SPELLCAST_INTERRUPTED", stopBatch)
 ns.On("UNIT_SPELLCAST_FAILED", stopBatch)

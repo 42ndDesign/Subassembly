@@ -17,4 +17,4 @@ jobs:
     uses: 42ndDesign/addon-ci/.github/workflows/check.yml@v1
     with:
       pip-packages: lupa
-      test-command: python3 tests/run.py && python3 tests/smoke.py && python3 tests/api.py
+      test-command: python3 tests/run.py && python3 tests/smoke.py && python3 tests/api.py && python3 tests/counts.py

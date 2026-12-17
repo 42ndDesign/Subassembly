@@ -124,17 +124,44 @@ function ns.BankCounts()
   return ns.char.bank or {}, ns.char.bankBound or {}
 end
 
--- Inventory changes are bursty; coalesce them.
-local invPending = false
-ns.On("BAG_UPDATE_DELAYED", function()
-  if invPending then return end
-  invPending = true
-  C_Timer.After(0.3, function()
-    invPending = false
-    if bankOpen then snapshotBank() end
-    ns.Fire("SUB_INVENTORY_CHANGED")
-  end)
+-- Items whose bag count can change the model or a view: everything the plans' trees use, the
+-- tools their steps need, and the items on Lists.
+function ns.WatchedItems(model)
+  local ids = {}
+  for id in pairs(model and model.wanted or {}) do ids[id] = true end
+  for _, step in ipairs(model and model.steps or {}) do
+    for _, name in ipairs(step.recipe.tools or {}) do
+      local id = ns.ToolItemID and ns.ToolItemID(name)
+      if id then ids[id] = true end
+    end
+  end
+  for _, list in ipairs(ns.db and ns.db.lists or {}) do
+    for _, item in ipairs(list.items or {}) do ids[item.itemID] = true end
+  end
+  return ids
+end
+
+-- Did the bag count of a watched item change since the model was built?
+local function watchedChanged()
+  local m = ns.model
+  if not (m and m.bags) then return true end
+  local now = ns.BagCounts()
+  for id in pairs(ns.WatchedItems(m)) do
+    if (now[id] or 0) ~= (m.bags[id] or 0) then return true end
+  end
+  return false
+end
+
+-- Bag changes come in bursts: act once they've been quiet for 0.3 s (1 s at most). Loot no plan
+-- or list uses changes nothing, so it doesn't recalculate. SUB_BAGS_SETTLED fires either way.
+-- At the bank, the mailbox or a vendor every change counts: free slots decide the errands there.
+local bagsSettled = ns.Debounce(0.3, 1, function()
+  if bankOpen then snapshotBank() end
+  local errand = bankOpen or (ns.MailIsOpen and ns.MailIsOpen()) or (MerchantFrame and MerchantFrame:IsShown())
+  if errand or watchedChanged() then ns.Fire("SUB_INVENTORY_CHANGED") end
+  ns.Fire("SUB_BAGS_SETTLED")
 end)
+ns.On("BAG_UPDATE_DELAYED", bagsSettled)
 
 -- ---------------------------------------------------------------------------------------------
 -- Other characters

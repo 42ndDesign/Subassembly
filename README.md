@@ -46,10 +46,11 @@ pip install lupa
 python3 tests/run.py     # planner engine against the real Gnomish Universal Remote tree
 python3 tests/smoke.py   # whole addon against a mock client: scan, plan, shop, craft
 python3 tests/api.py     # public API (Subassembly.API.v1) against the same mock client
+python3 tests/counts.py  # what recalculates when: crafts, loot, vendor buying (virtual clock)
 ```
 
 Every push runs the shared checks from [42ndDesign/addon-ci](https://github.com/42ndDesign/addon-ci) (luacheck and
-a smoke test against a fake client, once per class) and the three test scripts above. A release tag only packages
+a smoke test against a fake client, once per class) and the four test scripts above. A release tag only packages
 and uploads if these pass. New WoW API calls need adding to `.luacheckrc`.
 
 In-game checklist: [docs/TESTING.md](docs/TESTING.md). Publishing: [docs/PUBLISHING.md](docs/PUBLISHING.md).

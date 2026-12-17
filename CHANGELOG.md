@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.10.4 (unreleased)
+
+Steady counts.
+
+- **A craft lands in one step.** The plan's count went up on the cast, and the bags were read about half a second later, so Shopping and the Queue jumped twice for each craft. Subassembly now waits from the start of a craft until the bags have settled after it (2 s at most), then updates both at once. A Craft Next batch, or the profession window's Create All, updates once when the whole batch ends; the Next card shows the batch's progress meanwhile.
+- **Loot doesn't recalculate.** A bag change only recalculates when it changes the count of something a plan or a list uses, or a tool a step needs. At the bank, the mailbox or a vendor every change still counts, since free bag slots decide the errands there.
+- **Bursts wait for quiet.** Bag updates and recalculations wait until things have been quiet for a moment, with a longest wait, instead of firing a fixed time after the first event and cutting a long burst in half.
+- **Vendor buying is held** the way Take from mail and Grab from bank are: the shopping list updates once the purchases are in your bags.
+- **One redraw per frame.** A cast, its batch and the model each redrew the whole window; now they share one redraw.
+
 ## v0.10.3
 
 - **No changes you'll see in game.** Subassembly is now type-checked against the WoW API on every change, so a misspelt API call, or a wrong argument to Auctionator, SkillUpForever or ForeverCore, is caught before a release, where before it could quietly stop a price or recipe from loading.

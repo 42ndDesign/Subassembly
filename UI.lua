@@ -868,16 +868,21 @@ function ns.ToggleWindow()
   end
 end
 
-ns.On("SUB_MODEL_UPDATED", ns.RefreshWindow)
-ns.On("SUB_BATCH_CHANGED", ns.RefreshWindow)
-ns.On("SUB_READ_DONE", ns.RefreshWindow)
-ns.On("SUB_SCAN_DONE", function() C_Timer.After(0, ns.RefreshWindow) end)
-ns.On("SUB_ITEM_LOADED", ns.RefreshWindow)
-ns.On("UNIT_SPELLCAST_STOP", function(unit) if unit == "player" then ns.RefreshWindow() end end)
-for _, ev in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MAIL_SHOW", "MAIL_CLOSED",
-  "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "UPDATE_BINDINGS" }) do
-  ns.On(ev, function() C_Timer.After(0, ns.RefreshWindow) end)
+-- Several events can land in one frame (a cast, its batch, the model): redraw once, on the next
+-- frame. Code that needs the window drawn now calls ns.RefreshWindow itself.
+local redrawQueued = false
+function ns.RequestRedraw()
+  if redrawQueued or not (frame and frame:IsShown()) then return end
+  redrawQueued = true
+  C_Timer.After(0, function() redrawQueued = false; ns.RefreshWindow() end)
 end
+
+for _, ev in ipairs({ "SUB_MODEL_UPDATED", "SUB_BATCH_CHANGED", "SUB_READ_DONE", "SUB_SCAN_DONE", "SUB_ITEM_LOADED",
+  "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MAIL_SHOW", "MAIL_CLOSED",
+  "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "UPDATE_BINDINGS" }) do
+  ns.On(ev, function() ns.RequestRedraw() end)
+end
+ns.On("UNIT_SPELLCAST_STOP", function(unit) if unit == "player" then ns.RequestRedraw() end end)
 
 -- The window holds a secure button, so it can't be shown or hidden in combat: hide it as
 -- combat starts and bring it back after.

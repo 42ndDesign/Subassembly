@@ -210,6 +210,34 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Vendor buying: planned reagents this merchant sells (no key press needed)
 -- ---------------------------------------------------------------------------------------------
+-- Purchases land over several bag updates. Recalculation holds until the bags hold what was
+-- bought (VENDOR_WAIT seconds at most), so the shopping list doesn't count half a purchase.
+local VENDOR_WAIT = 3
+local vendorHold -- { expect = { [itemID] = bag count once landed } } while purchases are landing
+
+local function releaseVendorHold()
+  if not vendorHold then return end
+  vendorHold = nil
+  ns.HoldRecalc(false, 0)
+end
+
+local function holdForPurchases(expect)
+  if vendorHold then releaseVendorHold() end
+  local hold = { expect = expect }
+  vendorHold = hold
+  ns.HoldRecalc(true)
+  C_Timer.After(VENDOR_WAIT, function() if vendorHold == hold then releaseVendorHold() end end)
+end
+
+ns.On("SUB_BAGS_SETTLED", function()
+  if not vendorHold then return end
+  local bags = ns.BagCounts()
+  for id, n in pairs(vendorHold.expect) do
+    if (bags[id] or 0) < n then return end
+  end
+  releaseVendorHold()
+end)
+
 function ns.BuyFromVendor(quiet)
   if not MerchantFrame or not MerchantFrame:IsShown() then
     if not quiet then ns.Print("open a vendor first.") end
@@ -217,6 +245,7 @@ function ns.BuyFromVendor(quiet)
   end
   local sells = ns.ScanMerchant()
   ns.Recalc()
+  local before, expect = ns.BagCounts(), {}
   local bought, spent, money = 0, 0, GetMoney()
   for _, row in ipairs(ns.model.shopping) do
     local offer = sells[row.itemID]
@@ -233,10 +262,12 @@ function ns.BuyFromVendor(quiet)
         if money < cost then break end
         BuyMerchantItem(offer.index, n)
         count, bought, spent, money = count - n, bought + n, spent + cost, money - cost
+        expect[row.itemID] = (expect[row.itemID] or before[row.itemID] or 0) + n
       end
     end
   end
   if bought > 0 then
+    holdForPurchases(expect)
     ns.Print(("bought %d item%s from the vendor for %s."):format(bought, bought == 1 and "" or "s", ns.Money(spent)))
   elseif not quiet then
     ns.Print("this vendor sells nothing on your shopping list.")

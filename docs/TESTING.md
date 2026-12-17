@@ -68,6 +68,16 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 
 Report back which of the bold questions failed.
 
+## Steady counts (v0.10.4)
+- [ ] Open the Queue tab and craft one step by hand with Blizzard's **Create**. **Do its counts change
+      once, about half a second after the cast, and not twice?**
+- [ ] Craft Next a batch of 3 or more. **During the batch, do Shopping and the Queue hold still** (the
+      Next card counts the casts), then update once when it ends?
+- [ ] Use **Create All** in the profession window: the same, one update at the end.
+- [ ] Loot something no plan or list uses (mob drops, herbs) with the window open. **The window doesn't flicker.**
+      Loot something a plan uses: its count updates.
+- [ ] Buy planned reagents with Buy from vendor. **The shopping list updates once,** not row by row.
+
 ## Craft log
 - [ ] Craft 3 of something (a batch), `/reload`, then check `SubassemblyDB.craftLog` in `WTF/Account/<account>/SavedVariables/Subassembly.lua`: 3 entries, right recipe (`r`), output (`o`), character (`c`) and reagents (`g`).
 - [ ] Their `y` says `"result"` (the client's crafted-result event arrived after the cast). If it says `"yield"`, the event doesn't fire or comes before the cast on this client: counts fall back to the recipe's yield.

@@ -88,6 +88,27 @@ function ns.VendorSellPrice(itemID)
   return ns.plain(sell)
 end
 
+-- Returns trigger(), which runs fn once things go quiet: `quiet` seconds after the last trigger,
+-- but no later than `longest` seconds after the first one of the burst, so a long burst can't
+-- hold it off for ever. Also returns cancel(), which drops a pending run. (Plain functions:
+-- C_Timer.After and event handlers take them.)
+function ns.Debounce(quiet, longest, fn)
+  local first, gen = nil, 0
+  local function trigger()
+    local now = GetTime()
+    first = first or now
+    gen = gen + 1
+    local mine = gen
+    C_Timer.After(math.max(0, math.min(quiet, first + longest - now)), function()
+      if mine ~= gen then return end -- a later trigger moved the run
+      first = nil
+      fn()
+    end)
+  end
+  local function cancel() gen = gen + 1; first = nil end
+  return trigger, cancel
+end
+
 if ns.On then
     -- names arrive in bursts: one redraw per burst
   local queued = false
