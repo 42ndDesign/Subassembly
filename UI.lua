@@ -877,7 +877,7 @@ function ns.RequestRedraw()
   C_Timer.After(0, function() redrawQueued = false; ns.RefreshWindow() end)
 end
 
-for _, ev in ipairs({ "SUB_MODEL_UPDATED", "SUB_BATCH_CHANGED", "SUB_QUEUE_ORDER", "SUB_READ_DONE", "SUB_SCAN_DONE", "SUB_ITEM_LOADED",
+for _, ev in ipairs({ "SUB_MODEL_UPDATED", "SUB_BATCH_CHANGED", "SUB_QUEUE_ORDER", "SUB_QUEUE_PROGRESS", "SUB_READ_DONE", "SUB_SCAN_DONE", "SUB_ITEM_LOADED",
   "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MAIL_SHOW", "MAIL_CLOSED",
   "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "UPDATE_BINDINGS" }) do
   ns.On(ev, function() ns.RequestRedraw() end)

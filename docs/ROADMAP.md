@@ -122,12 +122,12 @@ Bug fixes: the counts that flicker while crafting and looting.
 | 8 | **Dropped (2026-12-16).** ~~Crafted gear with random suffixes~~. Probed: a variant carries a bonus ID (12731 for "of Stamina"), its AH key a different `itemSuffix` (14311), and a search with `MakeItemKey(itemID)` (suffix 0) finds none listed, while the exact key finds the listings. Auctionator prices all variants as one item. Not fixed: no plan crafts random-suffix items, and a fallback search would cost AH calls for nothing | `Prices.lua` | Revisit only if such a craft is ever planned |
 | 9 | **Passed (2026-12-16).** Craft Next and Blizzard's Create button: after Craft Next crafted, Create still worked on another recipe, and no blocked actions were reported | `Queue.lua:87` | If crafting by hand breaks after Craft Next, make Craft Next click the profession window's own Create button through a secure button, as SkillUpForever does |
 
-### v0.11.0: the Queue is yours
+### v0.11.0: the Queue is yours (Done)
 
 | # | Change | Where | Notes |
 |---|---|---|---|
-| 1 | **Pick the step to craft.** Click a ready step in the Queue to make it the next one: Craft Next (button and key) crafts it, opening its profession first if needed. Ready steps can also be moved up and down; the order is kept until the plans change | `UITabs.lua:200`, `Queue.lua:26` | Today the order is fixed: deepest part first, the open profession first. Only steps with their materials in the bags can be picked, so a part is never skipped. Craft Next reads the choice at the moment of the press, as it reads the order now, so the secure button doesn't change |
-| 2 | **Craft time in the Queue.** Each step shows how long its crafts take (crafts x cast time), and the tab shows the time left for the whole queue and for what's ready now | `UITabs.lua:194`, `Recipes.lua:424` | The cast times are already read for the Tree's Time column; a step with no cast time shows ? |
+| 1 | **Done.** **Pick the step to craft.** Click a ready step in the Queue to make it the next one: Craft Next (button and key) crafts it, opening its profession first if needed. Ready steps can also be moved up and down; the order is kept until the plans change | `UITabs.lua:200`, `Queue.lua:26` | Today the order is fixed: deepest part first, the open profession first. Only steps with their materials in the bags can be picked, so a part is never skipped. Craft Next reads the choice at the moment of the press, as it reads the order now, so the secure button doesn't change |
+| 2 | **Done.** **Craft time in the Queue.** Each step shows how long its crafts take (crafts x cast time), and the tab shows the time left for the whole queue and for what's ready now | `UITabs.lua:194`, `Recipes.lua:424` | The cast times are already read for the Tree's Time column; a step with no cast time shows ? |
 
 ### v0.12.0: Lists that pay
 

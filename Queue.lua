@@ -23,17 +23,31 @@ function ns.IsProfessionOpen(profKey)
 end
 
 -- ---------------------------------------------------------------------------------------------
--- An order the player set: a ready step picked to craft next, or moved up or down. Kept with
--- the plans (recipeIDs, first to last) until they change; Model.lua applies it to model.steps.
+-- An order the player set: a ready step picked to craft next, or a step dragged to a new place.
+-- Kept with the plans (recipeIDs, first to last) until they change; Model.lua applies it to
+-- model.steps. A part's step always stays above the steps that use it.
 -- ---------------------------------------------------------------------------------------------
 function ns.QueueOrder()
   local book = ns.char and ns.PlanBook()
   return book and book.queueOrder
 end
 
--- Only a step with its materials in the bags can be picked or moved, so a part is never skipped.
+-- Casts of each recipe since the model was built. Recalculation waits until a batch is over (so
+-- the counts don't jump about); meanwhile the Queue counts the batch down from these.
+local castsSince = {}
+ns.On("SUB_MODEL_UPDATED", function() wipe(castsSince) end)
+
+-- A step's crafts left and how many of them are ready, less the casts since the last recalculation.
+function ns.StepLeft(step)
+  local done = castsSince[step.recipeID] or 0
+  return math.max(0, step.crafts - done), math.max(0, (step.ready or 0) - done)
+end
+
+-- Only a step with its materials in the bags can be picked to craft next.
 function ns.CanPickStep(step)
-  return step and step.mine and step.ready > 0 or false
+  if not (step and step.mine) then return false end
+  local _, ready = ns.StepLeft(step)
+  return ready > 0
 end
 
 local function setOrder(steps)
@@ -49,26 +63,40 @@ local function indexOf(recipeID)
   end
 end
 
--- Make a ready step the next one Craft Next crafts.
-function ns.PickStep(recipeID)
+-- Where a step may go: below the steps that make its parts, above the steps that use what it
+-- makes. Positions in the queue once it's moved (1 = first). nil while a batch runs.
+function ns.StepDropRange(recipeID)
   local i, step = indexOf(recipeID)
-  if not ns.CanPickStep(step) or ns.batch then return false end
+  if not step or ns.batch then return nil end
+  local lo, hi, pos = 1, #ns.model.steps, 0
+  for j, other in ipairs(ns.model.steps) do
+    if j ~= i then
+      pos = pos + 1
+      if ns.Planner.Makes(other, step) then lo = math.max(lo, pos + 1) end
+      if ns.Planner.Makes(step, other) then hi = math.min(hi, pos) end
+    end
+  end
+  return lo, math.max(lo, hi), i
+end
+
+-- Move a step to position `to`, or as near as its parts allow. True if it moved.
+function ns.MoveStepTo(recipeID, to)
+  local lo, hi, i = ns.StepDropRange(recipeID)
+  if not lo then return false end
+  to = math.min(math.max(to, lo), hi)
+  if to == i then return false end
   local steps = ns.model.steps
-  table.remove(steps, i)
-  table.insert(steps, 1, step)
+  local step = table.remove(steps, i)
+  table.insert(steps, to, step)
   setOrder(steps)
   return true
 end
 
--- Move a ready step one place up (-1) or down (1).
-function ns.MoveStep(recipeID, delta)
-  local i, step = indexOf(recipeID)
-  local steps = ns.model and ns.model.steps
-  local j = i and i + delta
-  if not ns.CanPickStep(step) or not steps[j] or ns.batch then return false end
-  steps[i], steps[j] = steps[j], steps[i]
-  setOrder(steps)
-  return true
+-- Make a ready step the next one Craft Next crafts: as high as its parts allow.
+function ns.PickStep(recipeID)
+  local _, step = indexOf(recipeID)
+  if not ns.CanPickStep(step) then return false end
+  return ns.MoveStepTo(recipeID, 1)
 end
 
 -- Back to the planner's order.
@@ -79,18 +107,39 @@ function ns.ResetQueueOrder()
   ns.Invalidate()
 end
 
--- Craft time for the queue: every step's crafts, and what's ready now (yours). unknown: steps
--- with no cast time, left out of the sums.
+-- Is this spell one of the recipes we know about?
+local function isRecipe(spellID) return spellID and ns.db and ns.db.recipes[spellID] ~= nil end
+
+-- The recipe being cast now and how far into the cast it is (seconds), or nil.
+function ns.CastInProgress()
+  if not UnitCastingInfo then return nil end
+  local _, _, _, startMS, endMS, _, _, _, spellID = UnitCastingInfo("player")
+  spellID, startMS, endMS = ns.plain(spellID), ns.plain(startMS), ns.plain(endMS)
+  if not (spellID and startMS and endMS) or not isRecipe(spellID) then return nil end
+  return spellID, math.max(0, math.min(endMS - startMS, GetTime() * 1000 - startMS)) / 1000
+end
+
+-- Seconds of crafting a step has left: its crafts left, less the part of the cast under way.
+function ns.StepSeconds(step)
+  local cast = ns.CastSeconds(step.recipeID)
+  if not cast then return nil end
+  local left, ready = ns.StepLeft(step)
+  local all, now = cast * left, cast * math.min(ready, left)
+  local casting, elapsed = ns.CastInProgress()
+  if casting == step.recipeID and left > 0 then
+    all = math.max(0, all - elapsed)
+    if ready > 0 then now = math.max(0, now - elapsed) end
+  end
+  return all, step.mine and now or 0
+end
+
+-- Craft time for the queue: every step's crafts left, and what's ready now (yours), counting
+-- down through the cast under way. unknown: steps with no cast time, left out of the sums.
 function ns.QueueTimes(steps)
   local all, ready, unknown = 0, 0, 0
   for _, s in ipairs(steps or {}) do
-    local cast = ns.CastSeconds(s.recipeID)
-    if cast then
-      all = all + cast * s.crafts
-      if s.mine then ready = ready + cast * math.min(s.ready, s.crafts) end
-    else
-      unknown = unknown + 1
-    end
+    local a, r = ns.StepSeconds(s)
+    if a then all, ready = all + a, ready + r else unknown = unknown + 1 end
   end
   return all, ready, unknown
 end
@@ -119,7 +168,8 @@ function ns.NextAction()
           return { kind = "wait", step = step, station = station,
             reason = step.recipe.name .. " is made at " .. ns.Article(station) .. "." }
         end
-        return { kind = "craft", step = step, n = math.min(step.ready, step.crafts) }
+        local left, ready = ns.StepLeft(step)
+        return { kind = "craft", step = step, n = math.min(ready, left) }
       end
     end
   end
@@ -128,9 +178,12 @@ function ns.NextAction()
   -- A step whose station (Anvil, Forge) you're not at waits; the client only says while it's open.
   local awayFrom
   for _, step in ipairs(model.steps) do
-    if step.mine and step.ready > 0 and ns.IsProfessionOpen(step.prof) then
+    if ns.CanPickStep(step) and ns.IsProfessionOpen(step.prof) then
       local station = ns.MissingStation(step.recipeID)
-      if not station then return { kind = "craft", step = step, n = math.min(step.ready, step.crafts) } end
+      if not station then
+        local left, ready = ns.StepLeft(step)
+        return { kind = "craft", step = step, n = math.min(ready, left) }
+      end
       awayFrom = awayFrom or { step = step, station = station }
     end
   end
@@ -138,7 +191,7 @@ function ns.NextAction()
   for _, step in ipairs(model.steps) do
     if awayFrom and step.prof == awayFrom.step.prof then
       -- its window is already open; Craft Next would only close it
-    elseif step.mine and step.ready > 0 then
+    elseif ns.CanPickStep(step) then
       return { kind = "open", step = step, reason = "Open " .. step.prof }
     end
     firstBlocked = firstBlocked or step
@@ -182,6 +235,7 @@ local function releaseCrafting()
   crafting.on, crafting.settling = false, false
   crafting.token = crafting.token + 1
   ns.HoldRecalc(false, 0) -- the bags are in (or we gave up waiting): recalculate now
+  if next(castsSince) then ns.Invalidate() end -- the Queue's countdown ends with a fresh model
 end
 
 -- Hold recalculation for up to `seconds` (a later call moves the limit).
@@ -210,7 +264,6 @@ ns.On("SUB_BAGS_SETTLED", function()
 end)
 function ns.CraftHoldActive() return crafting.on end -- for tests
 
-local function isRecipe(spellID) return spellID and ns.db and ns.db.recipes[spellID] ~= nil end
 
 local function craft(step, n)
   if not C or not C.CraftRecipe then
@@ -393,6 +446,8 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
     ns.Fire("SUB_BATCH_CHANGED")
   end
   if isRecipe(spellID) then
+    castsSince[spellID] = (castsSince[spellID] or 0) + 1
+    ns.Fire("SUB_QUEUE_PROGRESS")
     crafting.bagsIn = false -- wait for this cast's bag update
     -- more casts to come (our batch, or Create All): keep holding until the next one
     if remaining > 0 then holdCrafting(NEXT_CAST) else settleCrafting() end

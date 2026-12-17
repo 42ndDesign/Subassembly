@@ -36,38 +36,51 @@ check("Craft Next crafts in the open window (Mining)", L("NS.NextAction().kind")
 print("Pick the step to craft")
 check("a step without its materials can't be picked", L("NS.PickStep(2659)") is False and L("NS.QueueOrder()") is None)
 check("an alt's step or no step: refused", L("NS.PickStep(999999)") is False)
-check("a ready step can", L("NS.PickStep(3942)") is True)
-check("it's first now, the rest in their order", order() == "3942,2657,3304,2659,9269", order())
-check("the order is kept with the plans", L("table.concat(NS.char.queueOrder, ',')") == "3942,2657,3304,2659,9269")
-check("Craft Next opens its profession (Engineering), not the open Mining",
-      L("NS.NextAction().kind") == "open" and L("NS.NextAction().step.recipeID") == 3942, L("NS.NextAction().reason"))
+check("a ready step can't go above the step making its part (gizmo under bronze)", L("NS.PickStep(3942)") is False
+      and order() == "2657,3304,2659,3942,9269", order())
+L("function() OPEN_PROF = 'Engineering'; FlushTimers() end")()
+check("with Engineering open, the planner's order crafts there first (the gizmo)", L("NS.NextAction().kind") == "craft"
+      and L("NS.NextAction().step.recipeID") == 3942)
+check("a ready step with nothing above it it needs goes first", L("NS.PickStep(3304)") is True)
+check("it's first now, the rest in their order", order() == "3304,2657,2659,3942,9269", order())
+check("the order is kept with the plans", L("table.concat(NS.char.queueOrder, ',')") == "3304,2657,2659,3942,9269")
+check("Craft Next opens its profession (Mining)",
+      L("NS.NextAction().kind") == "open" and L("NS.NextAction().step.recipeID") == 3304, L("NS.NextAction().reason"))
 L("function() secureLog = {}; SubassemblyCraftButton:Click('LeftButton', true) end")()
 log = L("table.concat(secureLog or {}, ',')")
-check("the key press casts Engineering", "spell=Engineering" in log, log)
-L("function() OPEN_PROF = 'Engineering'; FlushTimers() end")()
-check("with Engineering open it crafts the pick", L("NS.NextAction().kind") == "craft" and L("NS.NextAction().step.recipeID") == 3942
-      and L("NS.NextAction().n") == 1, (L("NS.NextAction().kind"), L("NS.NextAction().n")))
+check("the key press opens Mining (Smelting)", "spell=Smelting" in log, log)
+L("function() OPEN_PROF = 'Mining'; FlushTimers() end")()
+check("with Mining open it crafts the pick", L("NS.NextAction().kind") == "craft" and L("NS.NextAction().step.recipeID") == 3304
+      and L("NS.NextAction().n") == 7, (L("NS.NextAction().kind"), L("NS.NextAction().n")))
 L("function() NS.Recalc() end")()
-check("a recalculation keeps the order", order() == "3942,2657,3304,2659,9269", order())
+check("a recalculation keeps the order", order() == "3304,2657,2659,3942,9269", order())
 L("""function()
   REQS = REQS or {}
-  REQS[3942] = { { name = "Anvil", type = Enum.RecipeRequirementType.SpellFocus, met = false } }
+  REQS[3304] = { { name = "Anvil", type = Enum.RecipeRequirementType.SpellFocus, met = false } }
 end""")()
 check("away from its station: waits there, doesn't skip it", L("NS.NextAction().kind") == "wait" and L("NS.NextAction().station") == "Anvil",
       L("NS.NextAction().reason"))
-L("function() REQS[3942] = nil end")()
+L("function() REQS[3304] = nil end")()
 
-print("Move steps up and down")
-check("up from the top: nothing", L("NS.MoveStep(3942, -1)") is False)
-check("a step without its materials doesn't move", L("NS.MoveStep(2659, -1)") is False)
-check("down one", L("NS.MoveStep(3942, 1)") is True and order() == "2657,3942,3304,2659,9269", order())
-check("down past a step that isn't ready", L("NS.MoveStep(3942, 1)") and L("NS.MoveStep(3942, 1)") and order() == "2657,3304,2659,3942,9269", order())
-check("down from the bottom: nothing", L("NS.MoveStep(3942, 1)") and L("NS.MoveStep(3942, 1)") is False and order() == "2657,3304,2659,9269,3942", order())
-check("Craft Next follows: the first ready step (Smelt Copper), opening Mining",
-      L("NS.NextAction().kind") == "open" and L("NS.NextAction().step.recipeID") == 2657, L("NS.NextAction().reason"))
+print("Parts stay above what uses them")
+def rng(rid):
+    return tuple(L(f"(function() local lo, hi = NS.StepDropRange({rid}) return lo .. '-' .. hi end)()").split("-"))
+check("Smelt Copper: anywhere above Smelt Bronze (1-2)", rng(2657) == ("1", "2"), rng(2657))
+check("Smelt Bronze: between the bars and the gizmo (3)", rng(2659) == ("3", "3"), rng(2659))
+check("the remote: below the gizmo (5)", rng(9269) == ("5", "5"), rng(9269))
+check("moving to the end stops above its first user", L("NS.MoveStepTo(3304, 5)") is True and order() == "2657,3304,2659,3942,9269", order())
+check("the remote can't move up", L("NS.MoveStepTo(9269, 1)") is False and order() == "2657,3304,2659,3942,9269")
+check("a step that isn't ready can still be dragged (bronze can't move here, copper can)", L("NS.MoveStepTo(2657, 2)") is True
+      and order() == "3304,2657,2659,3942,9269", order())
 L("function() NS.batch = { recipeID = 2657, step = NS.model.steps[1], name = 'x', total = 1, done = 0, t = GetTime() } end")()
-check("no picking during a batch", L("NS.PickStep(3304)") is False and L("NS.MoveStep(3304, -1)") is False)
+check("no reordering during a batch", L("NS.PickStep(2657)") is False and L("NS.MoveStepTo(2657, 1)") is False)
 L("function() NS.batch = nil end")()
+L("""function()
+  local function s(id, out, uses) return { recipeID = id, recipe = { output = out, reagents = uses and { { uses, 1 } } or {} } } end
+  local list = { s(1, 10), s(2, 20, 10) }
+  BADORDER = NS.Planner.ApplyOrder(list, { 2, 1 })[1].recipeID
+end""")()
+check("a saved order that breaks a dependency is ignored", L("BADORDER") == 1, L("BADORDER"))
 
 print("A step the order doesn't name")
 L("""function()
@@ -115,16 +128,86 @@ check("the Queue tab shows the times", L("QLIST and QLIST:GetParent().times:GetT
       L("QLIST and QLIST:GetParent().times:GetText()"))
 check("each row shows its step's time", L("QLIST.rows[1].time:GetText()") == L("NS.Duration(NS.CastSeconds(NS.model.steps[1].recipeID) * NS.model.steps[1].crafts)"),
       L("QLIST.rows[1].time:GetText()"))
-check("ready rows have arrows, others don't", L("QLIST.rows[1].up:IsShown()") and not L("QLIST.rows[3].up:IsShown()"))
+check("every row has a grab tab", L("QLIST.rows[1].grip:IsShown()") and L("QLIST.rows[5].grip:IsShown()"))
 check("Planner order button hidden with no order", not L("QLIST:GetParent().reset:IsShown()"))
 L("function() QLIST.rows[2]:Click() ; NS.RefreshWindow() end")()
 check("clicking a ready row picks it", order().startswith("3304,") and L("QLIST:GetParent().reset:IsShown()"), order())
-L("function() RunScript_(QLIST.rows[2].up, 'OnClick'); NS.RefreshWindow() end")()
-check("its up arrow moves it", order().startswith("2657,3304"), order())
+L("""function()
+  QLIST.GetTop = function() return 500 end
+  QLIST.GetEffectiveScale = function() return 1 end
+  GetCursorPosition = function() return 0, CURSOR_Y end
+  CURSOR_Y = 500 - 5 * 20 -- below the fifth row
+  RunScript_(QLIST.rows[2].grip, 'OnDragStart')
+  RunScript_(QLIST.rows[2].grip, 'OnDragStop')
+  NS.RefreshWindow()
+end""")()
+check("dragging Smelt Copper to the end stops above Smelt Bronze", order() == "3304,2657,2659,3942,9269", order())
+L("""function()
+  CURSOR_Y = 500 - 5 -- over the first row
+  RunScript_(QLIST.rows[2].grip, 'OnDragStart')
+  GHOST = QLIST:GetParent().ghost
+  MID = { shown = GHOST:IsShown(), num = GHOST.num:GetText(), first = QLIST.data[1].recipeID, saved = NS.char.queueOrder[1] }
+  RunScript_(QLIST.rows[2].grip, 'OnDragStop')
+  NS.RefreshWindow()
+end""")()
+check("while dragging, a ghost of the row follows the cursor, numbered where it lands", L("MID.shown") and str(L("MID.num")) == "1")
+check("  the list makes room for it there", L("MID.first") == 2657, L("MID.first"))
+check("  and nothing is saved until it's dropped", L("MID.saved") == 3304, L("MID.saved"))
+check("dropped: it's at the top", order().startswith("2657,3304") and not L("GHOST:IsShown()"), order())
+L("""function()
+  RunScript_(QLIST.rows[5].grip, 'OnDragStart'); RunScript_(QLIST.rows[5].grip, 'OnDragStop')
+  NS.RefreshWindow()
+end""")()
+check("the remote dragged to the top stays put", order() == "2657,3304,2659,3942,9269", order())
 L("function() QLIST.rows[3]:Click(); NS.RefreshWindow() end")()
-check("clicking a row that isn't ready does nothing", order().startswith("2657,3304"), order())
+check("clicking a row that isn't ready does nothing", order() == "2657,3304,2659,3942,9269", order())
 L("function() QLIST:GetParent().reset:Click(); FlushTimers(); NS.RefreshWindow() end")()
 check("the button puts the planner's order back", L("NS.QueueOrder()") is None)
+
+print("Counts during a batch")
+L("""function()
+  NS.ResetQueueOrder(); FlushTimers(); OPEN_PROF = 'Mining'; NS.RefreshWindow()
+  M0 = NS.model; C0 = NS.model.steps[1].crafts; R0 = NS.model.steps[1].ready; T0 = select(1, NS.QueueTimes(NS.model.steps))
+  REMAINING = 4
+  FireEvent('UNIT_SPELLCAST_START', 'player', nil, 2657)
+  FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', nil, 2657)
+  FireEvent('UNIT_SPELLCAST_START', 'player', nil, 2657)
+  FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', nil, 2657)
+  Advance(0.5) -- one frame's redraw, the hold still on
+  L1, R1 = NS.StepLeft(NS.model.steps[1])
+  T1 = select(1, NS.QueueTimes(NS.model.steps))
+end""")()
+check("the model is held during the batch", L("NS.model == M0"))
+check("its step counts down: crafts left", L("L1") == L("C0") - 2, (L("L1"), L("C0")))
+check("  and ready", L("R1") == L("R0") - 2, (L("R1"), L("R0")))
+check("time left drops by two casts (3 s each)", L("T0 - T1") == 6, (L("T0"), L("T1")))
+check("the row shows it", L("QLIST.rows[1].crafts:GetText()") == "×" + str(int(L("C0")) - 2), L("QLIST.rows[1].crafts:GetText()"))
+L("""function()
+  -- the third cast is a second into its 3 s
+  local startMS = (GetTime() - 1) * 1000
+  UnitCastingInfo = function() return "Smelt Copper", nil, nil, startMS, startMS + 3000, true, nil, nil, 2657 end
+  T2 = select(1, NS.QueueTimes(NS.model.steps)); R2 = select(2, NS.QueueTimes(NS.model.steps))
+  ROWTIME = NS.Duration((NS.StepSeconds(NS.model.steps[1])))
+  local page = QLIST:GetParent()
+  page.times:SetText("stale")
+  RunScript_(page.ticker, 'OnUpdate', 0.3)
+  TICKED = page.times:GetText()
+  ROWSHOWN = QLIST.rows[1].time:GetText()
+  UnitCastingInfo = function() return nil end
+  T3 = select(1, NS.QueueTimes(NS.model.steps))
+end""")()
+check("mid-cast, time left counts down with the cast (1 s in)", abs(L("T1 - T2") - 1) < 1e-6, (L("T1"), L("T2")))
+check("  and so does ready", abs(L("select(2, NS.QueueTimes(NS.model.steps)) - R2") - 1) < 1e-6)
+check("  the ticker redraws the header", L("TICKED") != "stale", L("TICKED"))
+check("  and the casting step's row", L("ROWSHOWN") == L("ROWTIME"), (L("ROWSHOWN"), L("ROWTIME")))
+check("no cast under way: the whole cast counts again", L("T3") == L("T1"), (L("T3"), L("T1")))
+L("""function()
+  REMAINING = 0
+  FireEvent('UNIT_SPELLCAST_START', 'player', nil, 2657)
+  FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', nil, 2657)
+  FireEvent('BAG_UPDATE_DELAYED'); FlushTimers()
+end""")()
+check("after the batch the model is rebuilt and the count starts afresh", L("NS.model ~= M0") and L("(NS.StepLeft(NS.model.steps[1]))") == L("NS.model.steps[1].crafts"))
 
 print()
 if failures:

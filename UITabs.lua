@@ -202,14 +202,37 @@ end
 -- ---------------------------------------------------------------------------------------------
 -- Queue: the craft order
 -- ---------------------------------------------------------------------------------------------
-local function arrowButton(row, dir)
+-- A grab tab: two columns of three dots, gold under the mouse.
+local GRIP_DIM, GRIP_LIT = { 0.55, 0.55, 0.55, 0.9 }, { 1, 0.82, 0, 1 }
+local function gripDots(parent, color)
+  local dots = {}
+  for k = 0, 5 do
+    local d = parent:CreateTexture(nil, "ARTWORK")
+    d:SetSize(2, 2)
+    d:SetPoint("CENTER", (k % 2 == 0) and -2 or 2, (1 - math.floor(k / 2)) * 4)
+    d:SetColorTexture(color[1], color[2], color[3], color[4])
+    dots[#dots + 1] = d
+  end
+  return dots
+end
+
+local function gripButton(row)
   local b = CreateFrame("Button", nil, row)
-  b:SetSize(16, 16)
-  local tex = "Interface\\Buttons\\Arrow-" .. dir .. "-"
-  b:SetNormalTexture(tex .. "Up")
-  b:SetPushedTexture(tex .. "Down")
-  b:SetDisabledTexture(tex .. "Disabled")
-  b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+  b:SetSize(14, 18)
+  b.dots = gripDots(b, GRIP_DIM)
+  b:SetScript("OnEnter", function(self)
+    for _, d in ipairs(self.dots) do d:SetColorTexture(GRIP_LIT[1], GRIP_LIT[2], GRIP_LIT[3], GRIP_LIT[4]) end
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText("Drag to reorder", 1, 1, 1)
+    GameTooltip:AddLine("A step stays below the steps that make its parts, and above the steps that use what it makes.",
+      nil, nil, nil, true)
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function(self)
+    for _, d in ipairs(self.dots) do d:SetColorTexture(GRIP_DIM[1], GRIP_DIM[2], GRIP_DIM[3], GRIP_DIM[4]) end
+    GameTooltip_Hide()
+  end)
+  b:RegisterForDrag("LeftButton")
   return b
 end
 
@@ -228,50 +251,125 @@ function ns.BuildQueuePage(page, width)
   timesTip:SetAllPoints(times)
   timesTip:SetScript("OnLeave", GameTooltip_Hide)
 
-  local list = W.List(page, 20, 15, width, function(row)
-    row.num = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.num:SetPoint("LEFT", 0, 0); row.num:SetWidth(16)
-    row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(14, 14); row.icon:SetPoint("LEFT", 22, 0)
-    row.status = W.Text(row, nil, "RIGHT"); row.status:SetPoint("RIGHT", 0, 0); row.status:SetWidth(132)
+  -- Dragging: a copy of the row (the ghost) follows the cursor, and the list makes room where
+  -- the step will land, as far as its parts allow. The step itself is dimmed in its new place.
+  local drag -- { recipeID, lo, hi, to }
+  local list
+
+  -- The steps as they'd be with the dragged one at drag.to.
+  local function preview()
+    local steps = ns.model and ns.model.steps or {}
+    if not drag then return steps end
+    local out, moved = {}, nil
+    for _, st in ipairs(steps) do
+      if st.recipeID == drag.recipeID then moved = st else out[#out + 1] = st end
+    end
+    if moved then table.insert(out, math.min(drag.to, #out + 1), moved) end
+    return out
+  end
+
+  local ghost = W.Panel(page, { 0.16, 0.13, 0.08, 0.95 }, W.COLOR.bright)
+  ghost:SetSize(width - 24, 20)
+  ghost:SetFrameLevel((page:GetFrameLevel() or 0) + 30)
+  ghost:Hide()
+  local ghostGrip = CreateFrame("Frame", nil, ghost)
+  ghostGrip:SetSize(14, 18); ghostGrip:SetPoint("LEFT", 0, 0)
+  gripDots(ghostGrip, GRIP_LIT)
+  ghost.num = W.Text(ghost, "GameFontNormalSmall", "RIGHT"); ghost.num:SetPoint("LEFT", ghostGrip, "RIGHT", 0, 0); ghost.num:SetWidth(14)
+  ghost.icon = ghost:CreateTexture(nil, "ARTWORK"); ghost.icon:SetSize(14, 14); ghost.icon:SetPoint("LEFT", ghost.num, "RIGHT", 6, 0)
+  ghost.name = W.Text(ghost, "GameFontHighlight"); ghost.name:SetPoint("LEFT", ghost.icon, "RIGHT", 4, 0)
+  ghost.name:SetPoint("RIGHT", -8, 0)
+  page.ghost = ghost
+
+  local function dragUpdate()
+    if not drag then return end
+    local _, cy = GetCursorPosition()
+    cy = cy / list:GetEffectiveScale()
+    local top, h = list:GetTop(), list.rowHeight
+    if not top then return end
+    local n = #preview()
+    local shown = math.min(list.visible, n - list:Offset())
+    -- the ghost is centred on the cursor, kept over the list's rows
+    local gy = math.max(0, math.min((shown - 1) * h, top - cy - h / 2))
+    ghost:ClearAllPoints()
+    ghost:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -gy)
+    -- the row under the cursor is where it lands, as near as its parts allow
+    local under = list:Offset() + math.floor((top - cy) / h) + 1
+    local to = math.min(math.max(under, drag.lo), drag.hi)
+    ghost.num:SetText(to)
+    if to ~= drag.to then
+      drag.to = to
+      list:SetData(preview())
+    end
+  end
+
+  local function endDrag()
+    if not drag then return end
+    local d = drag
+    drag = nil
+    page:SetScript("OnUpdate", nil)
+    ghost:Hide()
+    ns.MoveStepTo(d.recipeID, d.to)
+    list:SetData(ns.model and ns.model.steps or {})
+  end
+  page.EndDrag = endDrag
+  page:HookScript("OnHide", endDrag)
+
+  local function startDrag(row, step)
+    local lo, hi, from = ns.StepDropRange(step.recipeID)
+    if not lo then return end
+    GameTooltip_Hide()
+    drag = { recipeID = step.recipeID, lo = lo, hi = hi, to = from }
+    ghost.icon:SetTexture(row.icon:GetTexture())
+    ghost.name:SetText(row.name:GetText())
+    ghost.num:SetText(from)
+    ghost:Show()
+    page:SetScript("OnUpdate", dragUpdate)
+    list:SetData(preview())
+    dragUpdate()
+  end
+
+  list = W.List(page, 20, 15, width, function(row)
+    row.grip = gripButton(row); row.grip:SetPoint("LEFT", 0, 0)
+    row.num = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.num:SetPoint("LEFT", row.grip, "RIGHT", 0, 0); row.num:SetWidth(14)
+    row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(14, 14); row.icon:SetPoint("LEFT", row.num, "RIGHT", 6, 0)
+    row.status = W.Text(row, nil, "RIGHT"); row.status:SetPoint("RIGHT", 0, 0); row.status:SetWidth(120)
     row.crafts = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.crafts:SetPoint("RIGHT", row.status, "LEFT", -4, 0); row.crafts:SetWidth(32)
-    row.time = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.time:SetPoint("RIGHT", row.crafts, "LEFT", -4, 0); row.time:SetWidth(48)
-    row.down = arrowButton(row, "Down"); row.down:SetPoint("RIGHT", row.time, "LEFT", -6, 0)
-    row.up = arrowButton(row, "Up"); row.up:SetPoint("RIGHT", row.down, "LEFT", 0, 0)
+    row.time = W.Text(row, "GameFontDisableSmall", "RIGHT"); row.time:SetPoint("RIGHT", row.crafts, "LEFT", -4, 0); row.time:SetWidth(44)
     row.name = W.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
-    row.name:SetPoint("RIGHT", row.up, "LEFT", -4, 0)
+    row.name:SetPoint("RIGHT", row.time, "LEFT", -4, 0)
     row:SetScript("OnLeave", GameTooltip_Hide)
-    row.up:SetScript("OnLeave", GameTooltip_Hide)
-    row.down:SetScript("OnLeave", GameTooltip_Hide)
+    row.grip:SetScript("OnDragStart", function(self) if self.step then startDrag(row, self.step) end end)
+    row.grip:SetScript("OnDragStop", endDrag)
   end, function(row, step, i)
-    local steps = ns.model and ns.model.steps or {}
+    local left, ready = ns.StepLeft(step)
     local pickable = ns.CanPickStep(step) and not ns.batch
+    row.grip.step = step
+    row.grip:SetShown(not ns.batch)
+    row:SetAlpha(drag and drag.recipeID == step.recipeID and 0.35 or 1)
     row.num:SetText(i)
-    row.up:SetShown(pickable); row.down:SetShown(pickable)
-    row.up:SetEnabled(i > 1); row.down:SetEnabled(i < #steps)
-    row.up:SetScript("OnClick", function() ns.MoveStep(step.recipeID, -1) end)
-    row.down:SetScript("OnClick", function() ns.MoveStep(step.recipeID, 1) end)
-    row.up:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText("Move up", 1, 1, 1); GameTooltip:Show() end)
-    row.down:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText("Move down", 1, 1, 1); GameTooltip:Show() end)
     row:SetScript("OnClick", pickable and function() ns.PickStep(step.recipeID) end or nil)
     local cast = ns.CastSeconds(step.recipeID)
-    row.time:SetText(ns.Duration(cast and cast * step.crafts))
+    row.time:SetText(ns.Duration((ns.StepSeconds(step))))
     row.icon:SetTexture(step.recipe.output and ns.ItemIcon(step.recipe.output) or step.recipe.icon)
     row.name:SetText(step.recipe.name or "?")
-    row.crafts:SetText("×" .. step.crafts)
+    row.crafts:SetText("×" .. left)
     local status
-    if not step.mine then status = "|cffccaa66on " .. ns.CharName(step.crafter) .. "|r"
-    elseif step.ready >= step.crafts then status = "|cff40ff40ready|r"
+    if left == 0 then status = "|cff40ff40done|r"
+    elseif not step.mine then status = "|cffccaa66on " .. ns.CharName(step.crafter) .. "|r"
+    elseif ready >= left then status = "|cff40ff40ready|r"
     elseif step.missingTool then status = "|cffff8040needs " .. step.missingTool .. "|r"
-    elseif step.ready > 0 and ns.IsProfessionOpen(step.prof) and ns.MissingStation(step.recipeID) then
+    elseif ready > 0 and ns.IsProfessionOpen(step.prof) and ns.MissingStation(step.recipeID) then
       status = "|cffff8040at " .. ns.Article(ns.MissingStation(step.recipeID)) .. "|r"
-    elseif step.ready > 0 then status = "|cffffd060" .. step.ready .. " ready now|r"
+    elseif ready > 0 then status = "|cffffd060" .. ready .. " ready now|r"
     else status = "|cff999999needs materials|r" end
     row.status:SetText(status)
     row:SetScript("OnEnter", function(self)
       local lines = { { "Profession", step.prof or "?" },
-        { "Craft time", cast and ("%s (%d x %gs)"):format(ns.Duration(cast * step.crafts, true), step.crafts, cast) or "?" } }
+        { "Craft time", cast and ("%s (%d x %gs)"):format(ns.Duration(cast * left, true), left, cast) or "?" } }
       for _, g in ipairs(step.recipe.reagents) do
-        lines[#lines + 1] = { ns.ItemName(g[1]), g[2] * step.crafts }
+        lines[#lines + 1] = { ns.ItemName(g[1]), g[2] * left }
       end
       if pickable then lines[#lines + 1] = "|cff88bbffClick to craft it next.|r" end
       W.ItemTooltip(self, step.recipe.output, lines)
@@ -279,20 +377,38 @@ function ns.BuildQueuePage(page, width)
   end)
   list:SetPoint("TOPLEFT", 0, -26)
 
+  function page:UpdateTimes()
+    local steps = ns.model and ns.model.steps or {}
+    local all, ready, unknown = ns.QueueTimes(steps)
+    local more = unknown > 0 and "+?" or ""
+    times:SetText(#steps > 0 and ("%s%s |cffaaaaaaleft ·|r %s |cffaaaaaaready|r"):format(
+      ns.Duration(all, true), more, ns.Duration(ready, true)) or "")
+    return unknown
+  end
+
+  -- While a recipe is being cast, the times count down with it (a few times a second).
+  local ticker = CreateFrame("Frame", nil, page)
+  local since = 0
+  ticker:SetScript("OnUpdate", function(_, elapsed)
+    since = since + elapsed
+    if since < 0.2 then return end
+    since = 0
+    if not ns.CastInProgress() then return end
+    page:UpdateTimes()
+    if not drag then list:Update() end
+  end)
+  page.ticker = ticker
+
   function page:Refresh()
     local key = GetBindingKey("CLICK SubassemblyCraftButton:LeftButton")
     keyText:SetText(key and ("Craft Next key: |cffffffff" .. key .. "|r")
       or "Bind Craft Next: Keybindings > AddOns")
-    local steps = ns.model and ns.model.steps or {}
     local ordered = ns.QueueOrder() ~= nil
     reset:SetShown(ordered)
     times:ClearAllPoints()
     if ordered then times:SetPoint("RIGHT", reset, "LEFT", -8, 0) else times:SetPoint("TOPRIGHT", -4, -6) end
     keyText:SetWidth(width - 8 - 150 - (ordered and 104 or 0))
-    local all, ready, unknown = ns.QueueTimes(steps)
-    local more = unknown > 0 and "+?" or ""
-    times:SetText(#steps > 0 and ("%s%s |cffaaaaaaleft ·|r %s |cffaaaaaaready|r"):format(
-      ns.Duration(all, true), more, ns.Duration(ready, true)) or "")
+    local unknown = page:UpdateTimes()
     timesTip:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       GameTooltip:SetText("Craft time", 1, 1, 1)
@@ -305,8 +421,8 @@ function ns.BuildQueuePage(page, width)
       GameTooltip:Show()
     end)
     page.hint = ordered and "Your order: Craft Next follows it. Planner order puts it back."
-      or "Parts first, one profession at a time. Click a ready step to craft it next."
-    list:SetData(steps)
+      or "Parts first, one profession at a time. Click a ready step to craft it next, or drag its tab."
+    list:SetData(preview())
   end
 end
 

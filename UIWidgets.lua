@@ -177,6 +177,8 @@ function W.List(parent, rowHeight, visible, width, createRow, updateRow)
     end
   end
   holder.Update = update
+  holder.rowHeight, holder.visible = rowHeight, visible
+  function holder:Offset() return FauxScrollFrame_GetOffset(scroll) end
 
   for i = 1, visible do
     local row = CreateFrame("Button", nil, holder)
