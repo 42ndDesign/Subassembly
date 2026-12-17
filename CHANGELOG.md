@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.10.4 (unreleased)
+## v0.10.4
 
 Steady counts.
 
