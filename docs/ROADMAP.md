@@ -129,6 +129,14 @@ Bug fixes: the counts that flicker while crafting and looting.
 | 1 | **Done.** **Pick the step to craft.** Click a ready step in the Queue to make it the next one: Craft Next (button and key) crafts it, opening its profession first if needed. Ready steps can also be moved up and down; the order is kept until the plans change | `UITabs.lua:200`, `Queue.lua:26` | Today the order is fixed: deepest part first, the open profession first. Only steps with their materials in the bags can be picked, so a part is never skipped. Craft Next reads the choice at the moment of the press, as it reads the order now, so the secure button doesn't change |
 | 2 | **Done.** **Craft time in the Queue.** Each step shows how long its crafts take (crafts x cast time), and the tab shows the time left for the whole queue and for what's ready now | `UITabs.lua:194`, `Recipes.lua:424` | The cast times are already read for the Tree's Time column; a step with no cast time shows ? |
 
+### v0.11.1: restock keeps what a list holds
+
+Bug fix, reported 2026-12-16. Not reproduced in a test yet; the cause below is from reading the code.
+
+| # | Problem | Where | Fix |
+|---|---|---|---|
+| 1 | **Restock lets one list item use up another's stock.** Example: a list with both EZ-Thro Gadge Transporters and Gadge Transporters (a part of the EZ-Thro). Restock counts each item's shortfall against its own stock, so the plain transporters on hand read as "stocked" and only EZ-Thros are planned. The planner then takes those same transporters from the bags as parts for the EZ-Thros. You end up with the EZ-Thros, and the plain transporters are below their target | `Lists.lua:366` (each row's `RestockLine` sees the full stock), `Planner.lua:389` (a part is taken from the pool with nothing held back) | When restocking, raise the shortfall of a list item that other list items use: target + what the planned crafts of the others will use from it - stock. Holding a list's stock back from the allocator would also work, but it would change the Tree for plans that aren't from a list. Add a test in `tests/` with a list that contains both an item and one of its parts |
+
 ### v0.12.0: Lists that pay
 
 | # | Change | Where | Notes |
