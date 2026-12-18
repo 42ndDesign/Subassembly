@@ -484,6 +484,53 @@ function Planner.OrderedSteps(alloc)
   return list
 end
 
+-- Does step a make a part step b uses? Then a has to come first.
+function Planner.Makes(a, b)
+  local out = a.recipe and a.recipe.output
+  if not out or a == b then return false end
+  for _, g in ipairs(b.recipe and b.recipe.reagents or {}) do
+    if g[1] == out then return true end
+  end
+  return false
+end
+
+-- True when every step comes after the steps that make its parts.
+function Planner.PartsFirst(list)
+  for i, a in ipairs(list) do
+    for j = 1, i - 1 do
+      if Planner.Makes(a, list[j]) then return false end
+    end
+  end
+  return true
+end
+
+-- The steps in an order the player set (ids: recipeIDs, first to last). A step the order doesn't
+-- name (new since it was set) goes just before the first named step that followed it in `list`.
+-- An order that would put a step above the steps making its parts is ignored.
+function Planner.ApplyOrder(list, ids)
+  if not ids or #ids == 0 then return list end
+  local byID, placed, out = {}, {}, {}
+  for _, s in ipairs(list) do byID[s.recipeID] = s end
+  for _, id in ipairs(ids) do
+    local s = byID[id]
+    if s and not placed[s] then out[#out + 1] = s; placed[s] = true end
+  end
+  for i, s in ipairs(list) do
+    if not placed[s] then
+      local at = #out + 1
+      for j = i + 1, #list do
+        if placed[list[j]] then
+          for k, o in ipairs(out) do if o == list[j] then at = k break end end
+          break
+        end
+      end
+      table.insert(out, at, s)
+      placed[s] = true
+    end
+  end
+  return Planner.PartsFirst(out) and out or list
+end
+
 -- Shopping rows sorted by total cost (unpriced last): { {itemID=, qty=, unit=, total=, source=, meta=} }
 function Planner.ShoppingRows(alloc)
   local rows = {}

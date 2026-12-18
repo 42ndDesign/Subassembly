@@ -50,7 +50,7 @@ read_globals = {
   "CHARACTERNAME_SURNAME_SEPARATOR", "ClearCursor", "ClickSendMailItemButton", "Countinghouse",
   "CreateFrame", "date", "Enum", "FauxScrollFrame_GetOffset", "FauxScrollFrame_OnVerticalScroll",
   "FauxScrollFrame_Update", "ForeverCore", "GameTooltip", "GameTooltip_Hide", "GetAddOnMetadata",
-  "GetBindingKey", "GetContainerNumFreeSlots", "GetContainerNumSlots", "GetCursorInfo",
+  "GetBindingKey", "GetContainerNumFreeSlots", "GetContainerNumSlots", "GetCursorInfo", "GetCursorPosition",
   "GetCVarBool", "geterrorhandler", "GetInboxHeaderInfo", "GetInboxItem", "GetInboxItemLink",
   "GetInboxNumItems", "GetItemIcon", "GetItemInfo", "GetMerchantItemID", "GetMerchantItemInfo",
   "GetMerchantItemLink", "GetMerchantItemMaxStack", "GetMerchantNumItems", "GetMoney",

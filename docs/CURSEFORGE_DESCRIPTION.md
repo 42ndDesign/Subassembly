@@ -50,6 +50,8 @@ you what to buy, fetch from the bank or mailbox, send to an alt and craft, one s
   craft.
 - **Craft queue.** Parts come first, one profession at a time. Craft Next crafts the next batch
   or opens the right profession, and the card says "Crafting 3 of 12" while the batch runs.
+  Click a ready step to craft it next, or drag steps into your own order (parts stay first). Each step shows its craft
+  time, and the Queue shows the time left.
 - **Master Chef.** Subassembly reads each character's rank in the Master Chef Legacy talent.
   Cooking plans still count crafts, so you buy materials for exactly the crafts you planned. The
   extra food shows as a forecast in the yield and profit, like "~45 expected" on 30 crafts. An

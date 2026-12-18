@@ -545,7 +545,7 @@ local function buildMenu()
   clear:SetScript("OnClick", ns.ClearFinishedPlans)
   reset:SetScript("OnClick", function()
     for _, e in ipairs(scopedEntries()) do wipe(e.plan.overrides) end
-    ns.Fire("SUB_PLAN_CHANGED")
+    ns.PlansEdited()
   end)
   W.Tip(add, "+ Selected recipe", "Plan the recipe selected in the profession window, using the quantity in its Create box.")
   W.Tip(reset, "Reset choices", "Undo your Make/Buy switches for the selected plan (or every plan, with All plans selected).")
@@ -877,7 +877,7 @@ function ns.RequestRedraw()
   C_Timer.After(0, function() redrawQueued = false; ns.RefreshWindow() end)
 end
 
-for _, ev in ipairs({ "SUB_MODEL_UPDATED", "SUB_BATCH_CHANGED", "SUB_READ_DONE", "SUB_SCAN_DONE", "SUB_ITEM_LOADED",
+for _, ev in ipairs({ "SUB_MODEL_UPDATED", "SUB_BATCH_CHANGED", "SUB_QUEUE_ORDER", "SUB_QUEUE_PROGRESS", "SUB_READ_DONE", "SUB_SCAN_DONE", "SUB_ITEM_LOADED",
   "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MAIL_SHOW", "MAIL_CLOSED",
   "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "UPDATE_BINDINGS" }) do
   ns.On(ev, function() ns.RequestRedraw() end)

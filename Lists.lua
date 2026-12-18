@@ -398,7 +398,7 @@ function ns.PlanList(listID, full)
       sum.new = sum.new + 1
     end
   end
-  if sum.raised > 0 then ns.Fire("SUB_PLAN_CHANGED") end
+  if sum.raised > 0 then ns.PlansEdited() end
   local parts = {}
   local function add(n, one, many) if n > 0 then parts[#parts + 1] = n .. " " .. (n == 1 and one or many) end end
   add(sum.new, "new plan", "new plans")
