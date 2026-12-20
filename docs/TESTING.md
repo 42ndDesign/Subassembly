@@ -93,6 +93,11 @@ Report back which of the bold questions failed.
 - [ ] Craft Next a batch of 5 or more. **Do that step's crafts left, its time and the header's times
       count down with each cast,** while Shopping holds still until the batch ends?
 
+## Restock keeps what a list holds (v0.11.1)
+
+- [ ] Make a list with an item and one of its parts (EZ-Thro Gadge Transporter and Gadge Transporter), with some of the parts in your bags and a target for each. Restock: the parts are planned too, not shown as stocked, and their tooltip shows "Parts for your plans (not counted)".
+- [ ] Craft the plans: you end with both items at their targets. Restock again: nothing new is planned.
+
 ## Craft log
 - [ ] Craft 3 of something (a batch), `/reload`, then check `SubassemblyDB.craftLog` in `WTF/Account/<account>/SavedVariables/Subassembly.lua`: 3 entries, right recipe (`r`), output (`o`), character (`c`) and reagents (`g`).
 - [ ] Their `y` says `"result"` (the client's crafted-result event arrived after the cast). If it says `"yield"`, the event doesn't fire or comes before the cast on this client: counts fall back to the recipe's yield.

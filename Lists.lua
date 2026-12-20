@@ -356,24 +356,77 @@ local function craftOf(itemID, ctx)
   return unit, unit * mult, r
 end
 
--- The view's rows: { itemID, target, stock, recipe, unit, expected, plan, line } per item, line
--- being Planner.RestockLine against the stock (full: against nothing).
+-- What Restock counts as on hand: the stock less what plans take from it as parts for other
+-- crafts. Soulbound copies aren't stock, so the parts come out of them first.
+local function onHand(s, used)
+  local taken = math.max(0, (used or 0) - (s.bound or 0))
+  return math.max(0, s.have - taken) + s.ah
+end
+
+-- The plans as they'd be after Restock adds rows' line.add: copies, so nothing is saved.
+local function plansAfter(rows)
+  local out, copies = {}, {}
+  for _, p in ipairs(ns.Plans()) do
+    local c = {}
+    for k, v in pairs(p) do c[k] = v end
+    out[#out + 1], copies[p] = c, c
+  end
+  for _, row in ipairs(rows) do
+    local add = row.line and row.line.add or 0
+    if add > 0 then
+      local c = row.plan and copies[row.plan]
+      if c then c.qty = c.qty + add else out[#out + 1] = { itemID = row.itemID, qty = add } end
+    end
+  end
+  return out
+end
+
+-- The view's rows: { itemID, target, stock, recipe, unit, expected, plan, used, line } per item,
+-- line being Planner.RestockLine against the stock (full: against nothing). used: how many the
+-- plans would take as parts once Restock has run, so an item that's a part of another list item
+-- isn't read as stocked while that item's crafts use it up. Restock's additions change what's
+-- used, so this runs until they settle (a few rounds at most).
+local cache = {}
 function ns.ListRows(list, full)
   local rows = {}
   if not list then return rows end
-  local wanted = {}
-  for _, it in ipairs(list.items) do wanted[it.itemID] = true end
+  local wanted, key = {}, {}
+  for _, it in ipairs(list.items) do
+    wanted[it.itemID] = true
+    key[#key + 1] = it.itemID .. "=" .. it.target
+  end
+  key = table.concat(key, ",") .. (full and "!" or "")
   local stock = ns.Stock(wanted)
   local ctx = ns.Prices()
   for _, it in ipairs(list.items) do
-    local s = stock[it.itemID]
     local unit, expected, r = craftOf(it.itemID, ctx)
-    local row = { itemID = it.itemID, target = it.target, addedBy = it.addedBy, stock = s, recipe = r, unit = unit, expected = expected,
-      plan = planFor(it.itemID) }
-    if r then row.line = Planner.RestockLine(it.target, full and 0 or s.total, unit, expected, row.plan)
-    else row.short = math.max(0, it.target - (full and 0 or s.total)) end
-    rows[#rows + 1] = row
+    rows[#rows + 1] = { itemID = it.itemID, target = it.target, addedBy = it.addedBy, stock = stock[it.itemID],
+      recipe = r, unit = unit, expected = expected, plan = planFor(it.itemID) }
   end
+  local function lines(used)
+    for _, row in ipairs(rows) do
+      local have = full and 0 or onHand(row.stock, used[row.itemID])
+      row.used = not full and used[row.itemID] or nil
+      if row.recipe then row.line = Planner.RestockLine(row.target, have, row.unit, row.expected, row.plan)
+      else row.short = math.max(0, row.target - have) end
+    end
+  end
+  -- the stock, plans and prices are the model's: one answer per model and list
+  if full then lines({}) return rows end
+  if ns.model and cache.model == ns.model and cache.key == key then lines(cache.used) return rows end
+  local used = {}
+  for _ = 1, 5 do
+    lines(used)
+    local all, nextUsed, same = ns.PartsUsed(plansAfter(rows)), {}, true
+    for id in pairs(wanted) do
+      nextUsed[id] = all[id]
+      if (all[id] or 0) ~= (used[id] or 0) then same = false end
+    end
+    used = nextUsed
+    if same then break end
+  end
+  lines(used)
+  cache.model, cache.key, cache.used = ns.model, key, used
   return rows
 end
 

@@ -35,38 +35,34 @@ function ns.SetScope(id)
   ns.Recalc()
 end
 
-function ns.Recalc()
-  local ctx = ns.PlannerContext()
-  -- ctx carries the one price snapshot every view reads (Opportunities, Lists, the API too)
-  local model = { plans = {}, alloc = Planner.NewAllocation(), wanted = {}, ctx = ctx }
-  local found = false
-  for _, plan in ipairs(ns.Plans()) do if plan.id == scope then found = true end end
-  if not found then scope = nil end
-  model.scope = scope
-  local function inScope(entry) return scope == nil or entry.plan.id == scope end
-
+-- Builds a tree for each plan and allocates the ones inScope(entry) accepts (all when nil) into
+-- one allocation, as the model does. Returns entries { plan=, root=, unit= }, the allocation, the
+-- pool it drew on, what was kept on alts, the wanted set and the quantities priced. Sets
+-- plan.auto (Planner.RememberChoices) on the plans it's given.
+local function allocatePlans(ctx, plans, inScope)
+  local entries, wanted = {}, {}
   local function build(plan)
     local ok, root = pcall(Planner.BuildTree, ctx, plan)
     if not ok then geterrorhandler()(root); root = nil end
     return root
   end
-  for _, plan in ipairs(ns.Plans()) do
-    model.plans[#model.plans + 1] = { plan = plan, root = build(plan) }
+  for _, plan in ipairs(plans) do
+    entries[#entries + 1] = { plan = plan, root = build(plan) }
   end
   -- A quoted item's price depends on how many you buy. Price it once, for the total the plans
   -- need across every branch, so each branch and the shopping list agree on one unit price.
-  model.priceQty = ns.PriceQuantities(model.plans)
-  if next(model.priceQty) then
-    ctx.snap.priceQty = model.priceQty
-    for _, entry in ipairs(model.plans) do entry.root = build(entry.plan) end
+  local priceQty = ns.PriceQuantities(entries)
+  if next(priceQty) then
+    ctx.snap.priceQty = priceQty
+    for _, entry in ipairs(entries) do entry.root = build(entry.plan) end
   end
-  for _, entry in ipairs(model.plans) do
+  for _, entry in ipairs(entries) do
     entry.unit = Planner.CraftUnit(ctx, entry.plan.itemID, entry.root)
-    wantedFromTree(entry.root, model.wanted)
+    wantedFromTree(entry.root, wanted)
   end
 
-  local pool = ns.BuildPool(model.wanted)
-  model.keptOnAlt = ns.DropKeptOnAlts(pool)
+  local pool = ns.BuildPool(wanted)
+  local keptOnAlt = ns.DropKeptOnAlts(pool)
   -- What you own anywhere: a part that was on Make stays there while you hold its materials.
   -- Rebuild the trees that remember a Make choice, now that holdings are known.
   ctx.held = function(id)
@@ -76,7 +72,7 @@ function ns.Recalc()
     for _, a in ipairs(p.alts or {}) do n = n + (a.n or 0) end
     return n
   end
-  for _, entry in ipairs(model.plans) do
+  for _, entry in ipairs(entries) do
     local remembers = false
     for _, choice in pairs(entry.plan.auto or {}) do if choice == "make" then remembers = true break end end
     if remembers then
@@ -85,11 +81,33 @@ function ns.Recalc()
     end
     Planner.RememberChoices(entry.plan, entry.root)
   end
+  local alloc = Planner.NewAllocation()
   local opts = { useBank = ns.settings.useBank, useAlts = ns.settings.useAltInventory, me = ns.CharKey(), hold = true }
-  for _, entry in ipairs(model.plans) do
-    if entry.root and inScope(entry) then Planner.Allocate(entry.root, entry.plan, pool, opts, model.alloc) end
+  for _, entry in ipairs(entries) do
+    if entry.root and (not inScope or inScope(entry)) then Planner.Allocate(entry.root, entry.plan, pool, opts, alloc) end
   end
-  Planner.Settle(pool, opts, model.alloc) -- alts' needs, once this character's steps are served
+  Planner.Settle(pool, opts, alloc) -- alts' needs, once this character's steps are served
+  return entries, alloc, pool, keptOnAlt, wanted, priceQty
+end
+
+-- How many of each item the plans would take from what you hold, as parts for other crafts
+-- ({ [itemID] = n }). plans: plan tables, as ns.Plans() holds them (copies: plan.auto is set).
+-- Nothing is saved and no event fires: Restock uses it to try plans before adding them.
+function ns.PartsUsed(plans)
+  local _, alloc = allocatePlans(ns.PlannerContext(), plans)
+  return alloc.used
+end
+
+function ns.Recalc()
+  local ctx = ns.PlannerContext()
+  local found = false
+  for _, plan in ipairs(ns.Plans()) do if plan.id == scope then found = true end end
+  if not found then scope = nil end
+  local function inScope(entry) return scope == nil or entry.plan.id == scope end
+  -- ctx carries the one price snapshot every view reads (Opportunities, Lists, the API too)
+  local model = { ctx = ctx, scope = scope }
+  model.plans, model.alloc, _, model.keptOnAlt, model.wanted, model.priceQty =
+    allocatePlans(ctx, ns.Plans(), inScope)
 
   local bags = ns.BagCounts()
   model.bags = bags -- what the bags held for this model: Inventory.lua compares new counts to it

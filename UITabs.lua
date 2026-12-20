@@ -799,6 +799,7 @@ function ns.BuildListsPage(page, width)
       for _, a in ipairs(s.altBy) do lines[#lines + 1] = { ns.CharName(a.owner), a.n } end
       for _, a in ipairs(s.ahBy) do lines[#lines + 1] = { "On AH (" .. ns.CharName(a.owner) .. ")", a.n } end
       if (s.bound or 0) > 0 then lines[#lines + 1] = { "Soulbound (not counted)", s.bound } end
+      if (r.used or 0) > 0 then lines[#lines + 1] = { "Parts for your plans (not counted)", r.used } end
       if line and line.short > 0 then
         local made = line.crafts * r.unit
         local more = ""
