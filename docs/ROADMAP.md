@@ -1,8 +1,8 @@
 # Subassembly roadmap (proposed 2026-12-15, at v0.10.1)
 
-**Status, 2026-12-19 (at v0.11.0):** v0.10.2 through v0.11.0 are shipped. v0.10.3 went out as
-the LuaLS type check (no change in game), so "steady counts" moved to v0.10.4. Next is v0.11.1, a
-Restock bug fix found after v0.11.0. Shipped items are marked **Done** below.
+**Status, 2026-12-19 (at v0.11.1):** v0.10.2 through v0.11.1 are shipped. v0.10.3 went out as
+the LuaLS type check (no change in game), so "steady counts" moved to v0.10.4. v0.11.1 fixed a
+Restock bug found after v0.11.0. Next is v0.12.0, Lists that pay. Shipped items are marked **Done** below.
 
 A proposal, not a commitment. It comes from a read of the whole addon, a survey of the other
 add-ons installed on the Forever client, research into the client's limits, and a comparison with

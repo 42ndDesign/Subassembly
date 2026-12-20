@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.11.1 (unreleased)
+## v0.11.1
 
 - **Restock keeps what a list holds.** When one list item is a part of another (Gadge Transporters and EZ-Thro Gadge Transporters), Restock counted the parts on hand toward the part's own target, then the planner used those same parts to craft the other item, so the part ended below its target. Restock now leaves out what your plans will use as parts, its own new plans included. The item's tooltip in Lists shows how many are set aside as parts.
 
