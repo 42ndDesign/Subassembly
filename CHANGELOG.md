@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.11.2 (unreleased)
+
+- **The profession window's Subassembly button makes room for other add-ons.** TradeSkillMaster puts a button in the same place, at the top right of the crafting window. Subassembly's button now moves left past any add-on button that sits where it would go, and moves back when there's none.
+
 ## v0.11.1
 
 - **Restock keeps what a list holds.** When one list item is a part of another (Gadge Transporters and EZ-Thro Gadge Transporters), Restock counted the parts on hand toward the part's own target, then the planner used those same parts to craft the other item, so the part ended below its target. Restock now leaves out what your plans will use as parts, its own new plans included. The item's tooltip in Lists shows how many are set aside as parts.

@@ -1015,6 +1015,30 @@ names = L("function() local t = {} for k in pairs(_G) do if type(k) == 'string' 
 extra = [n for n in names.values() if n not in allowed and not n.startswith("SubassemblyList")]
 check("no unexpected globals", not extra, extra)
 
+print("Title bar button steps past another add-on's (TSM)")
+L("""function()
+  local f, B = ProfessionsFrame, SubassemblyProfessionsButton
+  -- geometry: our button's right edge follows its anchor offset (-2 = right next to Blizzard's)
+  B.ClearAllPoints = function() end
+  B.SetPoint = function(self, _, _, _, x) self._x = x end
+  B.GetRight = function(self) return 502 + self._x end
+  B.GetLeft = function(self) return self:GetRight() - 18 end
+  B.GetTop = function() return 700 end
+  B.GetBottom = function() return 682 end
+  local function box(l, r, t, b) local o = CreateFrame("Button", nil, f)
+    o.GetLeft = function() return l end; o.GetRight = function() return r end
+    o.GetTop = function() return t end; o.GetBottom = function() return b end
+    return o end
+  TSMBUTTON = box(466, 498, 702, 680)  -- 32 wide, over where ours goes
+  local panel = box(100, 520, 710, 300) -- a big panel under the title bar is not a button
+  f.GetChildren = function() return B, TSMBUTTON, panel end
+  f:Hide(); f:Show(); FlushTimers()
+end""")()
+check("moved left of the other button", L("SubassemblyProfessionsButton._x") == -38, L("SubassemblyProfessionsButton._x"))
+check("clear of it, 2 px apart", L("TSMBUTTON:GetLeft()") - L("SubassemblyProfessionsButton:GetRight()") == 2)
+L("function() TSMBUTTON:Hide(); ProfessionsFrame:Hide(); ProfessionsFrame:Show(); FlushTimers() end")()
+check("back beside Blizzard's buttons when it's gone", L("SubassemblyProfessionsButton._x") == -2, L("SubassemblyProfessionsButton._x"))
+
 print()
 for line in list(L("printed").values())[-8:]:
     print("   chat:", re.sub(r"\|c\w{8}|\|r", "", line))

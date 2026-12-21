@@ -958,13 +958,58 @@ end
 
 -- A small planner toggle in the profession window's title bar, left of its minimize and close
 -- buttons, and "Add to Subassembly" at the bottom-left of the recipe details.
+-- A frame's rect in screen pixels (frames can have different scales), or nil before it's laid out.
+local function screenRect(f)
+  local l, r, t, b = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
+  if not (l and r and t and b) then return end
+  local s = f:GetEffectiveScale() or 1
+  return l * s, r * s, t * s, b * s
+end
+
+-- Another add-on's small button over ours in the title bar (TSM puts one there), and its left
+-- edge in screen pixels, or nil. Forbidden frames can't be read; large frames are panels.
+local function titleButtonOver(b, parents)
+  local l, r, t, bot = screenRect(b)
+  if not l then return end
+  for _, parent in ipairs(parents) do
+    for _, c in ipairs({ parent:GetChildren() }) do
+      if c ~= b and not (c.IsForbidden and c:IsForbidden()) and c:IsVisible() then
+        local cl, cr, ct, cb = screenRect(c)
+        if cl and cr - cl <= 120 * (c:GetEffectiveScale() or 1) and ct - cb <= 40 * (c:GetEffectiveScale() or 1)
+          and cl < r and l < cr and cb < t and bot < ct then
+          return c, cl
+        end
+      end
+    end
+  end
+end
+
+-- Puts the title bar button left of Blizzard's buttons, then further left past any add-on button
+-- in the way.
+local function placeTitleButton(b, f)
+  local neighbour = f.MaximizeMinimize or f.CloseButton
+  local x = 0
+  for _ = 1, 5 do
+    b:ClearAllPoints()
+    if neighbour then b:SetPoint("RIGHT", neighbour, "LEFT", -2 - x, 0)
+    else b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -50 - x, -3) end
+    local other, left = titleButtonOver(b, { f, UIParent })
+    if not other then return end
+    local _, r = screenRect(b)
+    x = x + (r - left) / (b:GetEffectiveScale() or 1) + 2
+  end
+end
+
 local function addProfessionsButtons(f)
   if not f or SubassemblyProfessionsButton then return end
   local b = CreateFrame("Button", "SubassemblyProfessionsButton", f)
   b:SetSize(18, 18)
-  local neighbour = f.MaximizeMinimize or f.CloseButton
-  if neighbour then b:SetPoint("RIGHT", neighbour, "LEFT", -2, 0)
-  else b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -50, -3) end
+  placeTitleButton(b, f)
+  -- other add-ons add theirs when the window opens: look again once they have
+  f:HookScript("OnShow", function()
+    C_Timer.After(0, function() placeTitleButton(b, f) end)
+    C_Timer.After(1, function() if f:IsShown() then placeTitleButton(b, f) end end)
+  end)
   b:SetFrameLevel((f:GetFrameLevel() or 0) + 510) -- above the title bar art
   b:SetNormalTexture("Interface\\AddOns\\Subassembly\\media\\icon")
   b:SetPushedTexture("Interface\\AddOns\\Subassembly\\media\\icon")

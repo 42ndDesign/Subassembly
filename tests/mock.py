@@ -47,7 +47,7 @@ function Frame:SetShown(v) if v then self:Show() else self:Hide() end end
 function Frame:IsShown() return self._shown end
 function Frame:IsVisible()
   local f = self
-  while f do if not f._shown then return false end f = f._parent end
+  while f do if not f._shown then return false end f = rawget(f, "_parent") end
   return true
 end
 function Frame:SetText(t) self._text = t end

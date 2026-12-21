@@ -98,6 +98,11 @@ Report back which of the bold questions failed.
 - [ ] Make a list with an item and one of its parts (EZ-Thro Gadge Transporter and Gadge Transporter), with some of the parts in your bags and a target for each. Restock: the parts are planned too, not shown as stocked, and their tooltip shows "Parts for your plans (not counted)".
 - [ ] Craft the plans: you end with both items at their targets. Restock again: nothing new is planned.
 
+## Title bar button (v0.11.2)
+
+- [ ] Open a profession without TSM: the Subassembly button is where it was, just left of Blizzard's buttons.
+- [ ] With TradeSkillMaster enabled: the button sits left of TSM's, not on top of it. Close and reopen the window: it stays clear.
+
 ## Craft log
 - [ ] Craft 3 of something (a batch), `/reload`, then check `SubassemblyDB.craftLog` in `WTF/Account/<account>/SavedVariables/Subassembly.lua`: 3 entries, right recipe (`r`), output (`o`), character (`c`) and reagents (`g`).
 - [ ] Their `y` says `"result"` (the client's crafted-result event arrived after the cast). If it says `"yield"`, the event doesn't fire or comes before the cast on this client: counts fall back to the recipe's yield.
