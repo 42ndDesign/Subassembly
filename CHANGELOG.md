@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.11.2 (unreleased)
+## v0.11.2
 
 - **The profession window's Subassembly button makes room for other add-ons.** TradeSkillMaster puts a button in the same place, at the top right of the crafting window. Subassembly's button now moves left past any add-on button that sits where it would go, and moves back when there's none.
 
