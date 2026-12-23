@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.11.3 (unreleased)
+## v0.11.3
 
 - **Click a recipe to find it in the profession window.** Clicking a step in the Queue or a row in Opportunities shows its recipe in the profession window: the window's own search box is filled in with the recipe's name, so the list shows just that recipe for you to click. Clicking a ready step in the Queue still makes it the next craft too. If the window is closed or on another profession, Subassembly says which profession to open and searches when you open it (within two minutes). A step made by another character says who makes it. Subassembly fills in the search box instead of selecting the recipe itself because, on this client, selecting a recipe from add-on code can stop the window's own Create button working until a /reload, and opening a recipe from add-on code closes the window.
 - **Plain wording for short markets.** The tooltips say "the most expensive listing" where they said "the dearest listing".
