@@ -102,7 +102,7 @@ function ns.BuildShoppingPage(page, width)
         table.insert(lines, { "Price from", origin })
       end
       if meta.short then
-        table.insert(lines, ("|cffff8040Only %d listed at the AH: the rest is priced at the dearest listing.|r"):format(meta.listed or 0))
+        table.insert(lines, ("|cffff8040Only %d listed at the AH: the rest is priced at the most expensive listing.|r"):format(meta.listed or 0))
       end
     end
     if item.kind == "mail" then

@@ -40,7 +40,7 @@ Turn on Lua errors first: `/console scriptErrors 1` (BugSack works too).
 - [ ] At the AH: the list gets quoted on open (chat says "live quotes updated"); rows show *live quote*.
 - [ ] Hover a bought part in the Tree: **price from** says *live quote, N min ago* (or *last scan, today*, *vendor*). Hover the top row: the sale price's source is under **Sells for**. Hover the Profit tile: it counts parts by source with the oldest, and names the sale price's source.
 - [ ] Wait 11 minutes after the quotes (or `/reload`): the prices don't jump back to the scan; tooltips still say *live quote, N min ago*. Then run an Auctionator scan: items whose scan price changed now say *last scan, today*.
-- [ ] Plan more of something than the AH lists (a thin market): Shopping says *only N listed* in orange; the Tree tooltip says how many are priced at the dearest listing.
+- [ ] Plan more of something than the AH lists (a thin market): Shopping says *only N listed* in orange; the Tree tooltip says how many are priced at the most expensive listing.
 - [ ] Quote an item nobody is selling: Shopping says *none listed*; the Tree tooltip says *None listed at the AH*, and the part switches to Make if it has a recipe.
 - [ ] Opportunities and the Tree show the same cost for a part at the same moment (no quote arriving between).
 - [ ] While the quotes run (several items on the list), Post buttons (Blizzard's sell tab, Auctionator, FirstListing) stay greyed (at most a rare one-frame blink in Auctionator's); they come back once chat says "live quotes updated".

@@ -147,7 +147,7 @@ end
 
 -- A fresh quote for qty units: { unit=, total=, available=, t=, short= }, or nil when there's no
 -- fresh quote or nothing is listed. When the AH lists fewer than qty, what's listed is priced as
--- listed and the rest at the dearest listing; short says how many are missing.
+-- listed and the rest at the most expensive listing; short says how many are missing.
 function ns.QuoteFor(itemID, qty)
   local q = freshQuote(itemID)
   if not q or q.available <= 0 then return nil end

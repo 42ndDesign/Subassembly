@@ -1129,7 +1129,7 @@ local function nodeTooltip(row)
     lines[#lines + 1] = { "  per unit", ns.Money(n.buyUnit) }
     lines[#lines + 1] = { "  price from", ns.PriceOrigin(n.buySource, meta) or "?" }
     if meta.short then
-      lines[#lines + 1] = ("|cffff8040Only %d listed at the AH: the other %d are priced at the dearest listing.|r")
+      lines[#lines + 1] = ("|cffff8040Only %d listed at the AH: the other %d are priced at the most expensive listing.|r")
         :format(meta.listed or 0, meta.short)
     end
   elseif meta.none then
