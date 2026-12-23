@@ -145,8 +145,13 @@ SkillUpForever = nil
 -- ForeverCore ---------------------------------------------------------------------------------
 -- Checked against ForeverCore 1.18.11, Core/Character.lua and Expose.lua (core minor 3+).
 
+---@class ForeverCoreProfessionTabs
+---@field ShowNative fun()? hands the profession window back to the client's own page
+---@field Selected fun(): string? the add-on page shown in the window, nil for the client's own
+
 ---@class ForeverCoreGlobal
 ---@field minor number?
+---@field ProfessionTabs ForeverCoreProfessionTabs? UI/ProfessionTabs.lua (checked against 1.18.x)
 local ForeverCoreGlobal = {}
 
 --- "Name-NormalizedRealm" on a named realm, "Name Surname-ServerID" on a Forever realm; nil until

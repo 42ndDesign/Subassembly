@@ -103,6 +103,15 @@ Report back which of the bold questions failed.
 - [ ] Open a profession without TSM: the Subassembly button is where it was, just left of Blizzard's buttons.
 - [ ] With TradeSkillMaster enabled: the button sits left of TSM's, not on top of it. Close and reopen the window: it stays clear.
 
+## Click to show the recipe (v0.11.3)
+
+- [ ] Open Engineering, click a Queue step for an Engineering recipe: the window's search box shows the recipe's name and its list shows that recipe. Click the row in the list, then **Create**: it crafts (selecting stays the client's own, so nothing is tainted).
+- [ ] Click a ready step: it moves to the top of the Queue *and* is searched for.
+- [ ] Click an Opportunities row: same.
+- [ ] Click a Mining step with Engineering open: chat says *open Mining to see ...*. Open Mining: the search shows it.
+- [ ] With SkillUpForever's Route tab showing, click a step: the window goes back to the crafting page with the search filled in.
+- [ ] A step made by an alt: chat says who makes it; the search isn't touched.
+
 ## Craft log
 - [ ] Craft 3 of something (a batch), `/reload`, then check `SubassemblyDB.craftLog` in `WTF/Account/<account>/SavedVariables/Subassembly.lua`: 3 entries, right recipe (`r`), output (`o`), character (`c`) and reagents (`g`).
 - [ ] Their `y` says `"result"` (the client's crafted-result event arrived after the cast). If it says `"yield"`, the event doesn't fire or comes before the cast on this client: counts fall back to the recipe's yield.

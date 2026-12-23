@@ -956,6 +956,62 @@ function ns.AddSelectedRecipe(crafts)
   return plan
 end
 
+-- Show a recipe in the profession window: the window's own search box filters its list to the
+-- recipe, for the player to click. Nothing else selects cleanly on this client (SkillUpForever
+-- found both): C_TradeSkillUI.OpenRecipe closes an open window, and selecting from add-on code
+-- taints the craft path. A window that's closed or on another profession shows the recipe when
+-- that profession opens, if that's within SHOW_WAIT seconds.
+local SHOW_WAIT = 120
+local pendingShow -- { name=, prof=, t= }
+
+local function fillSearch(name)
+  local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
+  local list = type(page) == "table" and page.RecipeList
+  local box = type(list) == "table" and list.SearchBox
+  if not (type(box) == "table" and box.SetText) then return false end
+  -- another add-on's page (SkillUp's Route) may cover the crafting page: hand the window back
+  local tabs = type(ForeverCore) == "table" and ForeverCore.ProfessionTabs
+  if type(tabs) == "table" and type(tabs.ShowNative) == "function"
+      and not (type(tabs.Selected) == "function" and tabs.Selected() == nil) then
+    pcall(tabs.ShowNative)
+  end
+  box:SetText(name)
+  return true
+end
+
+function ns.ShowRecipe(recipeID)
+  local recipe = ns.db.recipes[recipeID]
+  if not (recipe and recipe.name) or InCombatLockdown() then return false end
+  local crafter = ns.CrafterFor(recipeID)
+  if crafter and crafter ~= ns.CharKey() then
+    pendingShow = nil
+    ns.Print(recipe.name .. " is made by " .. ns.CharName(crafter) .. ".")
+    return false
+  end
+  if ns.IsProfessionOpen(recipe.prof) then
+    pendingShow = nil
+    return fillSearch(recipe.name)
+  end
+  pendingShow = { name = recipe.name, prof = recipe.prof, t = GetTime() }
+  ns.Print(("open %s to see %s."):format(recipe.prof or "its profession", recipe.name))
+  return false
+end
+
+-- The window fills its list (and its search box) as it opens or switches profession: search
+-- once it has settled.
+local function showPending()
+  C_Timer.After(0.5, function()
+    local p = pendingShow
+    if not p then return end
+    if GetTime() - p.t > SHOW_WAIT then pendingShow = nil return end
+    if InCombatLockdown() or not ns.IsProfessionOpen(p.prof) then return end
+    pendingShow = nil
+    fillSearch(p.name)
+  end)
+end
+ns.On("TRADE_SKILL_SHOW", showPending)
+ns.On("TRADE_SKILL_DATA_SOURCE_CHANGED", showPending)
+
 -- A small planner toggle in the profession window's title bar, left of its minimize and close
 -- buttons, and "Add to Subassembly" at the bottom-left of the recipe details.
 -- A frame's rect in screen pixels (frames can have different scales), or nil before it's laid out.

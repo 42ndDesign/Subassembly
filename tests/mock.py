@@ -236,6 +236,8 @@ ProfessionsFrame.CraftingPage = newFrame("Frame", nil, ProfessionsFrame)
 ProfessionsFrame.CraftingPage.SchematicForm = newFrame("Frame", nil, ProfessionsFrame.CraftingPage)
 ProfessionsFrame.CraftingPage.CreateAllButton = newFrame("Button", nil, ProfessionsFrame.CraftingPage)
 ProfessionsFrame.CraftingPage.CreateMultipleInputBox = newFrame("Frame", nil, ProfessionsFrame.CraftingPage)
+ProfessionsFrame.CraftingPage.RecipeList = newFrame("Frame", nil, ProfessionsFrame.CraftingPage)
+ProfessionsFrame.CraftingPage.RecipeList.SearchBox = newFrame("EditBox", nil, ProfessionsFrame.CraftingPage.RecipeList)
 SELECTED_RECIPE, CREATE_QTY = nil, 1
 function ProfessionsFrame.CraftingPage.SchematicForm:GetRecipeInfo() return SELECTED_RECIPE and { recipeID = SELECTED_RECIPE } end
 function ProfessionsFrame.CraftingPage.CreateMultipleInputBox:GetValue() return CREATE_QTY end

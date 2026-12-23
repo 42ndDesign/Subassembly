@@ -349,7 +349,10 @@ function ns.BuildQueuePage(page, width)
     row.grip:SetShown(not ns.batch)
     row:SetAlpha(drag and drag.recipeID == step.recipeID and 0.35 or 1)
     row.num:SetText(i)
-    row:SetScript("OnClick", pickable and function() ns.PickStep(step.recipeID) end or nil)
+    row:SetScript("OnClick", function()
+      if pickable then ns.PickStep(step.recipeID) end
+      ns.ShowRecipe(step.recipeID)
+    end)
     local cast = ns.CastSeconds(step.recipeID)
     row.time:SetText(ns.Duration((ns.StepSeconds(step))))
     row.icon:SetTexture(step.recipe.output and ns.ItemIcon(step.recipe.output) or step.recipe.icon)
@@ -371,7 +374,8 @@ function ns.BuildQueuePage(page, width)
       for _, g in ipairs(step.recipe.reagents) do
         lines[#lines + 1] = { ns.ItemName(g[1]), g[2] * left }
       end
-      if pickable then lines[#lines + 1] = "|cff88bbffClick to craft it next.|r" end
+      lines[#lines + 1] = pickable and "|cff88bbffClick to craft it next and show it in the profession window.|r"
+        or "|cff88bbffClick to show it in the profession window.|r"
       W.ItemTooltip(self, step.recipe.output, lines)
     end)
   end)
@@ -484,6 +488,7 @@ function ns.BuildOpportunitiesPage(page, width)
     row.profit:SetText(r.profit and ns.SignedMoney(r.profit) or "")
     row.margin:SetText(r.margin and (math.floor(r.margin * 100 + 0.5) .. "%") or "")
     row.rate:SetText(r.rate and ns.GoldPerHour(r.rate, false, true) or "")
+    row:SetScript("OnClick", function() ns.ShowRecipe(r.recipeID) end)
     row.plan:SetScript("OnClick", function()
       local plan = ns.AddPlan(r.itemID, math.max(1, math.floor(r.recipe.yield or 1)))
       -- show it alongside the rest (a single-plan view would hide it)
@@ -503,6 +508,7 @@ function ns.BuildOpportunitiesPage(page, width)
         lines[#lines + 1] = { "  craft time", ns.Duration(r.chainTime, true) .. " · " .. ns.GoldPerHour(r.chainRate) }
       end
       lines[#lines + 1] = "Per craft. Ranked by the final craft alone: profit from making the parts you could also take by selling them."
+      lines[#lines + 1] = "|cff88bbffClick to show it in the profession window.|r"
       W.ItemTooltip(self, r.itemID, lines)
     end)
   end)

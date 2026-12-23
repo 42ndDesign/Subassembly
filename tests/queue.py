@@ -132,6 +132,8 @@ check("every row has a grab tab", L("QLIST.rows[1].grip:IsShown()") and L("QLIST
 check("Planner order button hidden with no order", not L("QLIST:GetParent().reset:IsShown()"))
 L("function() QLIST.rows[2]:Click() ; NS.RefreshWindow() end")()
 check("clicking a ready row picks it", order().startswith("3304,") and L("QLIST:GetParent().reset:IsShown()"), order())
+SEARCH = "ProfessionsFrame.CraftingPage.RecipeList.SearchBox:GetText()"
+check("  and shows it in the profession window's search box", L(SEARCH) == "Smelt Tin", L(SEARCH))
 L("""function()
   QLIST.GetTop = function() return 500 end
   QLIST.GetEffectiveScale = function() return 1 end
@@ -208,6 +210,35 @@ L("""function()
   FireEvent('BAG_UPDATE_DELAYED'); FlushTimers()
 end""")()
 check("after the batch the model is rebuilt and the count starts afresh", L("NS.model ~= M0") and L("(NS.StepLeft(NS.model.steps[1]))") == L("NS.model.steps[1].crafts"))
+
+print("Show a recipe in the profession window")
+L("""function()
+  ProfessionsFrame.CraftingPage.RecipeList.SearchBox:SetText("")
+  OPEN_PROF = 'Mining'; FireEvent('TRADE_SKILL_LIST_UPDATE'); FlushTimers()
+  SHOWN_OPEN = NS.ShowRecipe(9269)
+  FlushTimers()
+  SEARCH_OTHER = ProfessionsFrame.CraftingPage.RecipeList.SearchBox:GetText()
+  OPEN_PROF = 'Engineering'; FireEvent('TRADE_SKILL_SHOW'); FlushTimers()
+end""")()
+check("a recipe of another profession isn't searched for in this one", L("SHOWN_OPEN") is False and L("SEARCH_OTHER") == "", L("SEARCH_OTHER"))
+check("  it's searched for when its profession opens", L(SEARCH) == L("NS.db.recipes[9269].name"), L(SEARCH))
+L("""function()
+  ProfessionsFrame.CraftingPage.RecipeList.SearchBox:SetText("")
+  FireEvent('TRADE_SKILL_SHOW'); FlushTimers()
+end""")()
+check("  once: opening it again leaves the search alone", L(SEARCH) == "", L(SEARCH))
+check("an open profession's recipe is searched for at once", L("NS.ShowRecipe(3942)") is True and L(SEARCH) == L("NS.db.recipes[3942].name"), L(SEARCH))
+OPP = "(function() for _, f in ipairs(ALLFRAMES()) do if type(f.data) == 'table' and f.data[1] and f.data[1].margin ~= nil and f.data[1].recipeID then return f end end end)()"
+L("""function()
+  NS.SelectTab('Opportunities'); NS.RefreshWindow()
+  OPPLIST = """ + OPP + """
+  ProfessionsFrame.CraftingPage.RecipeList.SearchBox:SetText("")
+  OPPID = OPPLIST and OPPLIST.rows[1] and OPPLIST.data[1].recipeID
+  if OPPID then OPPLIST.rows[1]:Click(); FlushTimers() end
+end""")()
+check("clicking an Opportunities row shows its recipe", L("OPPID") is not None and
+      (L(SEARCH) == L("NS.db.recipes[OPPID].name") or L("not NS.IsProfessionOpen(NS.db.recipes[OPPID].prof)")),
+      (L("OPPID"), L(SEARCH)))
 
 print()
 if failures:
