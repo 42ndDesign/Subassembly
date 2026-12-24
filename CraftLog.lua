@@ -7,8 +7,9 @@
 --                              n = units made, y = "result" | "yield",
 --                              g = { {itemID, qty, unit price then}, ... } } }
 -- y says where n came from: the client's crafted-result event, or the recipe's yield when that
--- event didn't arrive. The price is what one unit of the reagent cost to buy at that moment
--- (live quote, last scan or vendor, as the planner prices it); missing when nothing priced it,
+-- event didn't arrive. The price is what one unit of the reagent cost to buy at that moment, for
+-- the whole batch (a live quote walked for that many, last scan or vendor, as the planner prices
+-- it); missing when nothing priced it,
 -- and in entries logged before prices were recorded. p = "history": those were filled in later
 -- from Auctionator's price history for the craft's day (see Backfill below).
 --
@@ -40,14 +41,44 @@ local function append(entry)
   end
 end
 
+-- How many casts the run this cast belongs to has: our batch's size, else (Create All, a single
+-- craft) the casts left when the run's first cast landed. [recipeID] = size while a run lasts.
+local runs = {}
+local function runSize(spellID)
+  local b = ns.batch
+  if b and b.recipeID == spellID then return b.total end
+  local C = C_TradeSkillUI
+  local left = C and C.GetRemainingRecasts and ns.plain(C.GetRemainingRecasts()) or 0
+  local size = runs[spellID] or (1 + left)
+  runs[spellID] = left > 0 and size or nil
+  return size
+end
+
+-- What one unit of a reagent cost: the price of buying everything the batch uses, not just one
+-- cast's worth (a quote walks the listings deeper for more). The planner's own price wins when
+-- it has one: it prices each quoted item for the total the plans need, as Shopping shows it.
+local function endRun(unit, _, spellID)
+  if unit == "player" then runs[ns.plain(spellID) or 0] = nil end
+end
+ns.On("UNIT_SPELLCAST_INTERRUPTED", endRun)
+ns.On("UNIT_SPELLCAST_FAILED", endRun)
+
+local function reagentUnit(itemID, qty)
+  local prices = ns.Prices and ns.Prices()
+  local unit = prices and prices.buyUnit and prices.buyUnit(itemID, qty)
+  if not unit and ns.BuyUnit then unit = ns.BuyUnit(itemID, qty) end
+  return unit
+end
+
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(unit, _, spellID)
   if unit ~= "player" or not ns.db then return end
   spellID = ns.plain(spellID)
   local r = spellID and ns.db.recipes[spellID]
   if not r or not r.output then return end -- not a craft (or an enchant with no item)
+  local casts = runSize(spellID)
   local reagents = {}
   for i, g in ipairs(r.reagents or {}) do
-    local unit = ns.BuyUnit and ns.BuyUnit(g[1], g[2])
+    local unit = reagentUnit(g[1], g[2] * casts)
     reagents[i] = { g[1], g[2], unit and math.floor(unit + 0.5) or nil }
   end
   local entry = { t = time(), c = ns.CharKey(), r = spellID, o = r.output,

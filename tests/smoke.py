@@ -246,6 +246,28 @@ check("other spells and other units aren't logged", L("NS.CraftLogCount()") == L
 check("reagent prices recorded", L("NS.db.craftLog[CL0 + 1].g[1][3]") == 160 and L("NS.db.craftLog[CL0 + 1].g[2][3]") == 140,
       (L("NS.db.craftLog[CL0 + 1].g[1][3]"), L("NS.db.craftLog[CL0 + 1].g[2][3]")))
 check("last crafted: the last batch's cost each", L("(NS.LastCrafted(2841))") == 120 and L("select(3, NS.LastCrafted(2841))") == "then")
+# A batch of 10 smelts buys 10 copper bars: 4 listed at 100, the rest at 300. Each cast is priced
+# for the batch (2200 / 10 = 220 each), not for its own one bar (the cheapest, 100).
+L("""function()
+  NS.quotes[2840] = { listings = { {unit=100, quantity=4}, {unit=300, quantity=100} }, available = 104, t = time() }
+  SAVEDPRICES = NS.Prices; NS.Prices = function() return NS.PlannerContext() end
+  NS.batch = { recipeID = 2659, total = 10, done = 0, t = GetTime() }
+  FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast-6', 2659); FlushTimers()
+  CLE = NS.db.craftLog[#NS.db.craftLog]
+  NS.batch = nil
+  REMAINING = 4 -- Create All: 5 casts
+  FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast-7', 2659); FlushTimers()
+  CLE2 = NS.db.craftLog[#NS.db.craftLog]
+  REMAINING = 3
+  FireEvent('UNIT_SPELLCAST_SUCCEEDED', 'player', 'cast-8', 2659); FlushTimers()
+  CLE3 = NS.db.craftLog[#NS.db.craftLog]
+  REMAINING = nil
+  NS.Prices = SAVEDPRICES; NS.quotes[2840] = nil
+end""")()
+check("a batch's reagents are priced for the whole batch", L("CLE.g[1][3]") == 220, L("CLE.g[1][3]"))
+check("Create All: priced for its 5 casts (4 x 100 + 300) / 5", L("CLE2.g[1][3]") == 140, L("CLE2.g[1][3]"))
+check("its later casts keep the run's size", L("CLE3.g[1][3]") == 140, L("CLE3.g[1][3]"))
+L("function() for i = 1, 3 do table.remove(NS.db.craftLog) end end")()
 L("""function()
   TTL = {}
   GameTooltip.GetItem = function() return "Bronze Bar", "|cffffffff|Hitem:2841::::|h[Bronze Bar]|h|r" end
@@ -732,7 +754,11 @@ L("""function()
   BAGS[0] = { {2841, 10}, {4375, 1}, {814, 2}, {818, 1} } -- 4 bars more than the Banker needs
   INBOX = { { cod = 0, items = { {774, 1} } } } -- an AH purchase for the Banker, still in the mail
   CURSOR, SENDING, MAILED = nil, {}, {}
-  C_Container.PickupContainerItem = function(bag, slot) CURSOR = BAGS[bag][slot]; BAGS[bag][slot] = nil end
+  -- holding something over an empty slot drops it there; otherwise picks the slot up
+  C_Container.PickupContainerItem = function(bag, slot)
+    if CURSOR and not BAGS[bag][slot] then BAGS[bag][slot] = CURSOR; CURSOR = nil
+    else CURSOR = BAGS[bag][slot]; BAGS[bag][slot] = nil end
+  end
   C_Container.SplitContainerItem = function(bag, slot, n) local e = BAGS[bag][slot]; e[2] = e[2] - n; CURSOR = { e[1], n } end
   ClickSendMailItemButton = function(i) SENDING[i] = CURSOR; CURSOR = nil end
   local hooked = SendMail
@@ -749,6 +775,8 @@ check("one letter to Banker", L("#MAILED") == 1 and L("MAILED[1].to") == "Banker
 check("5 attachments, 6 bars split off the stack of 10",
   L("(function() local n, bars = 0, 0 for _, a in pairs(MAILED[1].items) do n = n + 1; if a[1] == 2841 then bars = bars + a[2] end end return n == 5 and bars == 6 end)()"))
 check("4 bars stay in the bags", L("(function() for _, e in pairs(BAGS[0]) do if e[1] == 2841 then return e[2] end end end)()") == 4)
+check("the 6 were split into an empty slot, then attached as their own stack",
+  L("(function() for _, a in pairs(MAILED[1].items) do if a[1] == 2841 then return a[2] end end end)()") == 6)
 L("function() FireEvent('MAIL_SEND_SUCCESS'); SENDING = {}; FlushTimers(); FireEvent('MAIL_CLOSED'); FlushTimers() end")()
 check("not sending any more", not L("NS.IsSendingMail()"))
 L("function() BAGS[0] = {}; NS.Recalc() end")()

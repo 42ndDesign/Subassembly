@@ -405,6 +405,7 @@ function ns.SendToAlts(quiet, done, afterTake)
   sending = true
   ns.HoldRecalc(true)
   local p, slot, letters, tries, used = 1, 0, 0, 0, {}
+  local heldBack = {} -- partial stacks there was no free bag slot to split into
   local letter -- the part whose recipient the letter being filled is for
   local names = {}
   local function finish(msg)
@@ -416,6 +417,10 @@ function ns.SendToAlts(quiet, done, afterTake)
       for name in pairs(names) do list[#list + 1] = name end
       table.sort(list)
       ns.Print(msg or ("sent %d letter%s to %s."):format(letters, letters == 1 and "" or "s", table.concat(list, ", ")))
+    end
+    if #heldBack > 0 then
+      ns.Print(("not sent: %s. Splitting a stack needs an empty bag slot; free one and press Send mail again.")
+        :format(table.concat(heldBack, ", ")))
     end
     C_Timer.After(0.6, ns.Invalidate)
     if done then C_Timer.After(0.7, done) end
@@ -451,32 +456,62 @@ function ns.SendToAlts(quiet, done, afterTake)
     end)
     if not found then p = p + 1; return step() end -- fewer than planned: send what there is
     local n = math.min(found.count, part.n)
-    ClearCursor()
     local C = C_Container or _G
-    if n == found.count then C.PickupContainerItem(found.bag, found.slot)
-    else C.SplitContainerItem(found.bag, found.slot, n) end
-    slot = slot + 1
-    if slot == 1 then
-      letter = part
-      -- fill the form too: shows who it's for, and the game's Send button works if ours can't
-      if SendMailNameEditBox then SendMailNameEditBox:SetText(part.name) end
-      if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText(SUBJECT) end
+
+    -- attach the whole stack at bag, s (n items), then wait for it to show on the letter
+    local function attach(bag, s)
+      ClearCursor()
+      C.PickupContainerItem(bag, s)
+      slot = slot + 1
+      if slot == 1 then
+        letter = part
+        -- fill the form too: shows who it's for, and the game's Send button works if ours can't
+        if SendMailNameEditBox then SendMailNameEditBox:SetText(part.name) end
+        if SendMailSubjectEditBox then SendMailSubjectEditBox:SetText(SUBJECT) end
+      end
+      ClickSendMailItemButton(slot)
+      used[bag .. ":" .. s] = true
+      part.n = part.n - n
+      local function check()
+        if not GetSendMailItem(slot) and tries < 10 then
+          tries = tries + 1
+          C_Timer.After(0.2, check)
+          return
+        end
+        tries = 0
+        if not GetSendMailItem(slot) then return finish("couldn't attach the items; try again.") end
+        C_Timer.After(0.2, step)
+      end
+      C_Timer.After(0.2, check)
     end
-    ClickSendMailItemButton(slot)
-    used[found.bag .. ":" .. found.slot] = true
-    part.n = part.n - n
-    -- wait for it to show on the letter
-    local function check()
-      if not GetSendMailItem(slot) and tries < 10 then
+
+    if n == found.count then return attach(found.bag, found.slot) end
+    -- Part of a stack. A split stack attached straight from the cursor takes the whole stack it
+    -- came from with it, so split it into an empty bag slot first and attach that stack.
+    used[found.bag .. ":" .. found.slot] = true -- the rest of it stays
+    local bag, s = ns.FreeBagSlot(used, part.id)
+    if not bag then
+      heldBack[#heldBack + 1] = n .. " " .. ns.ItemName(part.id)
+      part.n = 0
+      return step()
+    end
+    used[bag .. ":" .. s] = true -- not a stack to take from while it lands
+    ClearCursor()
+    C.SplitContainerItem(found.bag, found.slot, n)
+    C.PickupContainerItem(bag, s)
+    local function landed()
+      local info = C.GetContainerItemInfo(bag, s)
+      local ok = info and ns.plain(info.itemID) == part.id and ns.plain(info.stackCount) == n and not info.isLocked
+      if not ok and tries < 10 then
         tries = tries + 1
-        C_Timer.After(0.2, check)
+        C_Timer.After(0.2, landed)
         return
       end
       tries = 0
-      if not GetSendMailItem(slot) then return finish("couldn't attach the items; try again.") end
-      C_Timer.After(0.2, step)
+      if not ok then ClearCursor(); return finish("couldn't split the stack to send; try again.") end
+      attach(bag, s)
     end
-    C_Timer.After(0.2, check)
+    C_Timer.After(0.2, landed)
   end
   step()
 end

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The craft log prices a batch at what the batch costs.** Each cast's reagents were priced for that one cast, so a live quote only ever counted the cheapest few listings, even when the batch bought far more. They're now priced for the whole batch (a Craft Next batch, or Create All), or for the total your plans need when the planner prices the item that way, as Shopping does.
+- **Materials you hold get crafted.** A part only stayed on Make for the materials you held if it was already on Make. When its price tipped to Buy (a live quote walked deep for the whole amount, as if you held none of it), its step left the Queue. Craft Next then showed the next character's step ("Mail N items to …") with your ore still in your bags. A part now goes on Make when you hold at least half of every material its crafts take.
+- **Send mail sends only what's needed from a partial stack.** Attaching a split stack took the whole stack with it, so mailing 2.5 stacks out of 2.8 sent all 2.8. The part is now split into an empty bag slot first, and that stack is attached. With no empty slot, that part waits and chat says what wasn't sent.
+- **No more mail ping-pong.** When an alt held materials its own step needed, this character's steps could claim them first. Then the alt mailed them here, and this character made more and mailed them back. This character now takes from alts only what they don't need for their own steps.
+- **A part's step always comes before the step that uses it in the Queue.** Steps at the same depth were sorted by profession name, so a Blacksmithing step could come before the Mining step that smelts its bars.
+
 ## v0.11.3
 
 - **Click a recipe to find it in the profession window.** Clicking a step in the Queue or a row in Opportunities shows its recipe in the profession window: the window's own search box is filled in with the recipe's name, so the list shows just that recipe for you to click. Clicking a ready step in the Queue still makes it the next craft too. If the window is closed or on another profession, Subassembly says which profession to open and searches when you open it (within two minutes). A step made by another character says who makes it. Subassembly fills in the search box instead of selecting the recipe itself because, on this client, selecting a recipe from add-on code can stop the window's own Create button working until a /reload, and opening a recipe from add-on code closes the window.

@@ -103,6 +103,8 @@ end)
 -- (Gather.lua), topping up stacks you already carry before using an empty slot
 -- ---------------------------------------------------------------------------------------------
 local REAGENT_BAG = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+-- An empty bag slot itemID can go in (the reagent bag only takes crafting reagents), not one in
+-- exclude ({ ["bag:slot"] = true }): bag, slot, or nil when the bags are full.
 local function freeBagSlot(exclude, itemID)
   local reagentOK = C_Item and C_Item.IsCraftingReagentItem and itemID and C_Item.IsCraftingReagentItem(itemID)
   for _, bag in ipairs(ns.InventoryBagIDs()) do
@@ -114,6 +116,8 @@ local function freeBagSlot(exclude, itemID)
     end
   end
 end
+
+ns.FreeBagSlot = freeBagSlot -- Mail.lua splits partial stacks into one
 
 -- A stack of itemID in the bags with room left: bag, slot, room.
 local function partialStack(itemID)

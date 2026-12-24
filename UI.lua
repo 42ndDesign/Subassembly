@@ -1319,7 +1319,7 @@ function ns.BuildTreePage(page, width)
       if on then
         tip = (choice == "make" and "Making this." or "Buying this.") .. (n.overridden and " * means you chose it." or "")
         if choice == "make" and n.held and not n.overridden then
-          tip = tip .. " Buying it is now cheaper, but you hold its materials, so it stays on Make."
+          tip = tip .. " Buying it is cheaper, but you hold its materials, so it's on Make."
         elseif n.steady and not n.overridden then
           tip = tip .. " The other way is now slightly cheaper, but by too little to switch."
         end

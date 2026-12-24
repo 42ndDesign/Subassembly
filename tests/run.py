@@ -211,6 +211,46 @@ NS.Planner.Settle(poolD, o, allocD)
 check("a later plan's own crafting is served before an earlier plan's alt",
   lua.eval("allocD.keep[BRONZE_BAR]") == 2 and lua.eval("allocD.mail['me']['smith'][BRONZE_BAR]") == 6,
   (lua.eval("allocD.keep[BRONZE_BAR]"), lua.eval("allocD.mail['me']['smith'][BRONZE_BAR]")))
+# The smith holds the 6 bars its remote takes; my two gizmos (an earlier plan's, and the one the
+# remote takes) need 2 each and I have none.
+# The smith's bars stay for its remote: none come to me only for me to smelt more and send back.
+lua.execute("""
+poolP = { [BRONZE_BAR] = { bags = 0, bank = 0, alts = { { owner = 'smith', n = 6 } } } }
+allocP = NS.Planner.NewAllocation()
+local o = { useBank = true, useAlts = true, me = 'me', hold = true }
+NS.Planner.Allocate(NS.Planner.BuildTree(ctx, { itemID = GIZMO, qty = 1 }), { itemID = GIZMO, qty = 1 }, poolP, o, allocP)
+NS.Planner.Allocate(NS.Planner.BuildTree(ctxA, { itemID = GUR, qty = 1 }), { itemID = GUR, qty = 1 }, poolP, o, allocP)
+NS.Planner.Settle(poolP, o, allocP)
+function movedP(from, to, id) local f = allocP.mail[from]; local t = f and f[to]; return t and t[id] end
+""")
+check("no ping-pong: the smith's bars aren't mailed to me", lua.eval("movedP('smith', 'me', BRONZE_BAR)") is None,
+      lua.eval("movedP('smith', 'me', BRONZE_BAR)"))
+check("no ping-pong: none mailed back to the smith", lua.eval("movedP('me', 'smith', BRONZE_BAR)") is None,
+      lua.eval("movedP('me', 'smith', BRONZE_BAR)"))
+check("I smelt the 4 bars my gizmos take", lua.eval("allocP.steps[2659] and allocP.steps[2659].crafts") == 2,
+      lua.eval("allocP.steps[2659] and allocP.steps[2659].crafts"))
+# What an alt holds beyond its own needs still comes to me.
+lua.execute("""
+poolQ = { [BRONZE_BAR] = { bags = 0, bank = 0, alts = { { owner = 'smith', n = 8 } } } }
+allocQ = NS.Planner.NewAllocation()
+local o = { useBank = true, useAlts = true, me = 'me', hold = true }
+NS.Planner.Allocate(NS.Planner.BuildTree(ctx, { itemID = GIZMO, qty = 1 }), { itemID = GIZMO, qty = 1 }, poolQ, o, allocQ)
+NS.Planner.Allocate(NS.Planner.BuildTree(ctxA, { itemID = GUR, qty = 1 }), { itemID = GUR, qty = 1 }, poolQ, o, allocQ)
+NS.Planner.Settle(poolQ, o, allocQ)
+""")
+check("the smith's 2 spare bars are mailed to me", lua.eval("allocQ.mail.smith and allocQ.mail.smith.me[BRONZE_BAR]") == 2)
+check("...and one smelt makes the other gizmo's 2", lua.eval("allocQ.steps[2659] and allocQ.steps[2659].crafts") == 1,
+      lua.eval("allocQ.steps[2659] and allocQ.steps[2659].crafts"))
+check("...still nothing back to the smith", lua.eval("allocQ.mail.me and allocQ.mail.me.smith and allocQ.mail.me.smith[BRONZE_BAR]") is None)
+lua.execute("""
+local smelt = { recipeID = 1, recipe = { name = 'Smelt Mithril', prof = 'Mining', output = 3860, reagents = { {3858, 1} } }, depth = 2 }
+local cyl = { recipeID = 2, recipe = { name = 'Inlaid Mithril Cylinder', prof = 'Blacksmithing', output = 9060, reagents = { {3860, 5} } }, depth = 2 }
+local other = { recipeID = 3, recipe = { name = 'Anything', prof = 'Alchemy', output = 1, reagents = {} }, depth = 2 }
+ORDERED = NS.Planner.OrderedSteps({ steps = { [1] = smelt, [2] = cyl, [3] = other } })
+""")
+check("a part's step comes before the step using it at the same depth",
+  lua.eval("ORDERED[1].recipeID == 3 and ORDERED[2].recipeID == 1 and ORDERED[3].recipeID == 2"),
+  [lua.eval("ORDERED[%d].recipe.name" % i) for i in (1, 2, 3)])
 lua.execute("""
 ctxV = makeCtx()
 ctxV.recipesFor = ctxA.recipesFor
@@ -324,7 +364,18 @@ rootFresh = NS.Planner.BuildTree(ctxT, planFresh)
 check("without the ore, higher ore price flips it to buy", lua.eval("FIND(rootNoOre, TIN_BAR).choice") == "buy")
 check("holding the ore keeps it on make", lua.eval("FIND(rootOre, TIN_BAR).choice") == "make")
 check("kept node is marked held", lua.eval("FIND(rootOre, TIN_BAR).held") is True)
-check("a plan that never chose make follows price", lua.eval("FIND(rootFresh, TIN_BAR).choice") == "buy")
+check("a plan that never chose make, holding all the ore, makes it", lua.eval("FIND(rootFresh, TIN_BAR).choice") == "make")
+lua.execute("""
+planBig = { itemID = BRONZE_BAR, qty = 8, overrides = {} }  -- 4 tin bars, 4 tin ore
+ctxT.held = function(id) return id == TIN_ORE and 1 or 0 end
+rootLittle = NS.Planner.BuildTree(ctxT, planBig)
+ctxT.held = function(id) return id == TIN_ORE and 2 or 0 end
+rootHalf = NS.Planner.BuildTree(ctxT, planBig)
+ctxT.held = function(id) return id == TIN_ORE and 1 or 0 end
+""")
+check("a fresh plan holding under half the ore follows price", lua.eval("FIND(rootLittle, TIN_BAR).choice") == "buy")
+check("a fresh plan holding half the ore makes it", lua.eval("FIND(rootHalf, TIN_BAR).choice") == "make"
+      and lua.eval("FIND(rootHalf, TIN_BAR).held") is True)
 lua.execute("""
 poolT = { [TIN_ORE] = { bags = 1, bank = 0, alts = {} } }
 allocT = NS.Planner.Allocate(rootOre, planT, poolT, { me = "me" }, NS.Planner.NewAllocation())
