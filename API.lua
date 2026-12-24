@@ -179,7 +179,7 @@ function api.GetBreakEven(caller, item, basis)
   if not ready then return nil end
   local b = COST_OF[basis](id)
   if not (b and b.each) then return nil end
-  return math.ceil(math.ceil(b.each - 1e-6) / ns.AH_CUT - 1e-6)
+  return ns.BreakEven(b.each)
 end
 
 ---One item's craft history from the account-wide craft log. nil when never crafted.

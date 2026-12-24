@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **See what a craft cost from its base materials.** "Last crafted" and the Craft Log charge a part at its price, even when you made it yourself, so a craft of several tiers can look like it barely gains. The new option **Show crafting costs from base materials** (off by default) counts parts you crafted at what their own materials cost, through every tier. Item tooltips then also show **Break-even on the AH**: the lowest listing that covers that cost after the AH's 5% cut (deposit not included). It works for crafts already in your log. The log doesn't see sales, so parts you crafted, sold and bought again can count as crafted.
+
 ## v0.11.4
 
 - **The craft log prices a batch at what the batch costs.** Each cast's reagents were priced for that one cast, so a live quote only ever counted the cheapest few listings, even when the batch bought far more. They're now priced for the whole batch (a Craft Next batch, or Create All), or for the total your plans need when the planner prices the item that way, as Shopping does.

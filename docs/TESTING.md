@@ -123,6 +123,9 @@ Report back which of the bold questions failed.
 - [ ] Crafts from before this version are priced too: their batch tooltip says the prices come from Auctionator's history for that day. Only reagents Auctionator never scanned near that day show ~.
 - [ ] Esc closes it; it remembers where you dragged it.
 - [ ] Hover something you've crafted (in bags, the AH, a chat link): the tooltip has *Last crafted <date>  <cost> each*. Craft another batch: the line updates. The Options checkbox hides it.
+- [ ] Options: every checkbox and the buttons below them fit in the panel.
+- [ ] Turn on **Show crafting costs from base materials** in Options, then hover something whose parts you crafted too: *Last crafted* says *(base materials)* and is lower when the parts were cheaper to make than to buy; *Break-even on the AH* is that cost plus the 5% cut. Off: the old line only.
+- [ ] With it on, the Craft Log's chart title says *from base materials*, and a batch's tooltip says which parts were crafted. Switching the option updates an open Craft Log.
 
 ## Public API
 Use 2841 (Bronze Bar) below, or substitute an item you craft. Items you have never crafted print `nil` for the craft-log lines. Each `/run` line prints its result.
