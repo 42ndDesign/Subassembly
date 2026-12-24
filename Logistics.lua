@@ -1,5 +1,5 @@
--- Getting materials where crafting needs them: the bank grab, vendor buying, the Auctionator
--- shopping list and live quotes for it. No frames here.
+-- Getting materials where crafting needs them: the bank grab, vendor buying, the shopping
+-- list (to Auctionator or Forever Profiteer) and live quotes for it. No frames here.
 local _, ns = ...
 
 local CALLER = "Subassembly"
@@ -11,14 +11,36 @@ local GetContainerItemInfo = C_Container and C_Container.GetContainerItemInfo
 local GetContainerNumSlots = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
 
 -- ---------------------------------------------------------------------------------------------
--- Auctionator shopping list
+-- Shopping list, to Auctionator or Forever Profiteer
 -- ---------------------------------------------------------------------------------------------
 local function auctionator()
   local api = type(Auctionator) == "table" and Auctionator.API and Auctionator.API.v1
   if type(api) == "table" and type(api.CreateShoppingList) == "function"
     and type(api.ConvertToSearchString) == "function" then return api end
 end
-ns.HasAuctionatorLists = function() return auctionator() ~= nil end
+
+-- Where the shopping list goes: "Auctionator", "Profiteer" or nil. With both installed, the one
+-- that comes first in the price source order.
+function ns.ListTarget()
+  for _, name in ipairs(ns.settings.priceSources) do
+    if name == "Auctionator" and auctionator() then return name end
+    if name == "Profiteer" and ns.HasProfiteerLists() then return name end
+  end
+end
+
+local function atAuctionHouse()
+  return AuctionHouseFrame ~= nil and AuctionHouseFrame:IsShown()
+end
+
+local function exportToProfiteer()
+  local rows = ns.model.ahRows
+  if #rows == 0 then ns.Print("nothing to buy at the AH.") return end
+  local ok, err = ns.SendProfiteerList(LIST_NAME, rows)
+  if not ok then ns.Print("Profiteer didn't take the list: " .. err) return end
+  local searched = atAuctionHouse() and ns.SearchProfiteerList()
+  ns.Print(("shopping list \"%s\" sent to Profiteer (%d items)%s"):format(LIST_NAME, #rows,
+    searched and ", searching it now." or ". Open the Auction House and press Search all in Profiteer's shopping lists."))
+end
 
 -- Auctionator rejects ; ^ and " in search strings.
 local function searchable(name)
@@ -26,12 +48,15 @@ local function searchable(name)
 end
 
 function ns.ExportShoppingList()
-  local api = auctionator()
-  if not api then
-    ns.Print("Auctionator isn't installed; use the Shopping tab's list to buy by hand.")
+  local target = ns.ListTarget()
+  if not target then
+    ns.Print("sending the list needs Auctionator or Profiteer; use the Shopping tab's list to buy by hand.")
     return
   end
   if not ns.model then ns.Recalc() end
+  if target == "Profiteer" then exportToProfiteer() return end
+  local api = auctionator()
+  if not api then return end
   local strings, terms, names, skipped = {}, {}, {}, 0
   for _, row in ipairs(ns.model.ahRows) do
     local name = ns.ItemName(row.itemID)
@@ -57,7 +82,7 @@ function ns.ExportShoppingList()
   -- list (as SkillUpForever's Search does). MultiSearchAdvanced keeps quantities; older versions
   -- only have MultiSearchExact.
   local searched = false
-  if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+  if atAuctionHouse() then
     if api.MultiSearchAdvanced then searched = pcall(api.MultiSearchAdvanced, CALLER, terms)
     elseif api.MultiSearchExact then searched = pcall(api.MultiSearchExact, CALLER, names) end
   end

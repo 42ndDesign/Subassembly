@@ -10,7 +10,7 @@ ns.VERSION = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadat
 local DEFAULTS = {
   version = 1,
   settings = {
-    priceSources = { "Auctionator", "TSM", "Countinghouse" }, -- first available wins
+    priceSources = { "Auctionator", "TSM", "Countinghouse", "Profiteer" }, -- first available wins
     useBank = true,          -- plan with items in your bank (and offer to grab them)
     useAltRecipes = false,   -- let alts craft steps they know
     useAltInventory = false, -- count items on alts (and list what to mail)
@@ -61,6 +61,15 @@ local function merge(dst, src)
   end
 end
 
+-- Price sources added since the order was saved go to its end.
+local function addNewPriceSources(order)
+  local have = {}
+  for _, name in ipairs(order) do have[name] = true end
+  for _, name in ipairs(DEFAULTS.settings.priceSources) do
+    if not have[name] then order[#order + 1] = name end
+  end
+end
+
 function ns.Print(msg)
   print("|cff33ff99Subassembly:|r " .. tostring(msg))
 end
@@ -98,6 +107,7 @@ ns.On("ADDON_LOADED", function(name)
   SubassemblyCharDB = SubassemblyCharDB or {}
   merge(SubassemblyDB, DEFAULTS)
   if SubassemblyDB.settings then SubassemblyDB.settings.opportunityHidePlanned = nil end -- v0.9.0's, off by default
+  addNewPriceSources(SubassemblyDB.settings.priceSources)
   merge(SubassemblyCharDB, CHAR_DEFAULTS)
   ns.db, ns.char = SubassemblyDB, SubassemblyCharDB
   ns.settings = ns.db.settings
@@ -223,7 +233,7 @@ local HELP = {
   "/sub - open or close the planner",
   "/sub add <item link or ID> [qty] - plan a craft",
   "/sub next - craft the next step (or bind a key: Key Bindings > AddOns > Subassembly)",
-  "/sub list - send the shopping list to Auctionator",
+  "/sub list - send the shopping list to Auctionator or Profiteer",
   "/sub quote - live-quote the shopping list (AH open)",
   "/sub grab - move planned materials from the bank to your bags (bank open)",
   "/sub crafts - the craft log: what you've made and what it cost",

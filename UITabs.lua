@@ -16,8 +16,11 @@ function ns.BuildShoppingPage(page, width)
   local send = W.FlatButton(page, "Send to Auctionator", 136, 20, "quiet")
   send:SetPoint("TOPRIGHT", 0, -1)
   send:SetScript("OnClick", ns.ExportShoppingList)
-  W.Tip(send, "Send to Auctionator", "Creates the Auctionator shopping list \"Subassembly\" with every AH item "
-    .. "and quantity. With the Auction House open, Auctionator searches it too.")
+  local function labelSend(target)
+    send:SetText("Send to " .. target)
+    W.Tip(send, "Send to " .. target, ("Creates the %s shopping list \"Subassembly\" with every AH item "
+      .. "and quantity. With the Auction House open, %s searches it too."):format(target, target))
+  end
 
   local list = W.List(page, 20, 15, width, function(row)
     row.section = W.Text(row, "GameFontNormal")
@@ -194,7 +197,9 @@ function ns.BuildShoppingPage(page, width)
     end
     if #data == 0 then data[1] = { section = "|cff888888Nothing to get: you have everything.|r" }; total:SetText("") end
     list:SetData(data)
-    send:SetEnabled(ns.HasAuctionatorLists() and m and #m.ahRows > 0 or false)
+    local target = ns.ListTarget()
+    labelSend(target or "Auctionator")
+    send:SetEnabled(target and m and #m.ahRows > 0 or false)
     page.hint = "Bags count first, then mail, then bank" .. (ns.settings.useAltInventory and ", then alts." or ".")
   end
 end

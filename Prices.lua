@@ -10,12 +10,21 @@ ns.AH_CUT = AH_CUT -- the public API's break-even uses the same cut
 -- ---------------------------------------------------------------------------------------------
 -- Providers: { name, Available(), Price(itemID) -> copper|nil, Age(itemID) -> days|nil }
 -- ---------------------------------------------------------------------------------------------
+local PROVIDERS
+
+-- Forever Profiteer can answer Auctionator's and TSM's price calls in their place. Its own
+-- provider (Profiteer.lua) names it rightly, so its stand-ins only count when that one can't read it.
+local function standIn(addon)
+  return rawget(addon, "ForeverProfiteer") == true and PROVIDERS.Profiteer ~= nil and PROVIDERS.Profiteer.Available()
+end
+
 local function auctionatorAPI()
-  local api = type(Auctionator) == "table" and Auctionator.API and Auctionator.API.v1
+  if type(Auctionator) ~= "table" or standIn(Auctionator) then return nil end
+  local api = Auctionator.API and Auctionator.API.v1
   if type(api) == "table" and type(api.GetAuctionPriceByItemID) == "function" then return api end
 end
 
-local PROVIDERS = {
+PROVIDERS = {
   Auctionator = {
     Available = function() return auctionatorAPI() ~= nil end,
     Price = function(itemID)
@@ -24,14 +33,14 @@ local PROVIDERS = {
     end,
     Age = function(itemID)
       local api = auctionatorAPI()
-      if type(api.GetAuctionAgeByItemID) ~= "function" then return nil end
+      if not api or type(api.GetAuctionAgeByItemID) ~= "function" then return nil end
       local ok, d = pcall(api.GetAuctionAgeByItemID, CALLER, itemID)
       return ok and d or nil
     end,
   },
   TSM = {
     Available = function()
-      return type(TSM_API) == "table" and type(TSM_API.GetCustomPriceValue) == "function"
+      return type(TSM_API) == "table" and type(TSM_API.GetCustomPriceValue) == "function" and not standIn(TSM_API)
     end,
     Price = function(itemID)
       local ok, p = pcall(TSM_API.GetCustomPriceValue, "dbminbuyout", "i:" .. itemID)

@@ -146,12 +146,13 @@ function ns.NextCard()
 
   -- An errand window is open and there's something to do there.
   if AuctionHouseFrame and AuctionHouseFrame:IsShown() and #m.ahRows > 0 then
-    local lists = ns.HasAuctionatorLists()
+    local target = ns.ListTarget()
     return { label = "NEXT · AT THE AUCTION HOUSE",
       headline = ("Buy %s for %s"):format(plural(#m.ahRows, "item"), ns.Money(ahTotal(m))),
-      reason = lists and "Searches them all in Auctionator's Shopping tab. You click Buy there."
-        or "Install Auctionator to search them all at once. The Shopping tab lists them.",
-      action = { text = "Search in Auctionator", enabled = lists, fn = ns.ExportShoppingList },
+      reason = target == "Auctionator" and "Searches them all in Auctionator's Shopping tab. You click Buy there."
+        or target and ("Searches them all in " .. target .. "'s window. You click Buy there.")
+        or "Install Auctionator or Profiteer to search them all at once. The Shopping tab lists them.",
+      action = { text = "Search in " .. (target or "Auctionator"), enabled = target ~= nil, fn = ns.ExportShoppingList },
       secondary = { text = "Live prices", fn = ns.QuoteShoppingList,
         tip = "Walks the real listings for each item and quantity. Quotes replace the scan price for 10 minutes." } }
   end

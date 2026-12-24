@@ -499,7 +499,7 @@ ns.On("TRADE_SKILL_SHOW", function() C_Timer.After(0.5, ns.Invalidate) end)
 function ns.StatusLines()
   local lines = {}
   local src = ns.ActivePriceSource()
-  lines[#lines + 1] = "price source: " .. (src or "none installed (Auctionator, TSM or Countinghouse)")
+  lines[#lines + 1] = "price source: " .. (src or "none installed (Auctionator, TSM, Countinghouse or Profiteer)")
   local me = ns.db.characters[ns.CharKey()]
   lines[#lines + 1] = ("recipes cached: %d (this character knows %d)"):format(ns.Count(ns.db.recipes),
     me and ns.Count(me.recipes) or 0)

@@ -57,7 +57,7 @@ local function build()
   y = y - 22
   local srcButtons = {}
   local x = 16
-  for _, name in ipairs({ "Auctionator", "TSM", "Countinghouse" }) do
+  for _, name in ipairs({ "Auctionator", "TSM", "Countinghouse", "Profiteer" }) do
     local b = W.Button(panel, name, 120, 22)
     b:SetPoint("TOPLEFT", x, y)
     x = x + 126
@@ -90,7 +90,8 @@ local function build()
       b:SetEnabled(available and true or false)
     end
     local src = ns.ActivePriceSource()
-    active:SetText(src and ("Using: " .. src) or "|cffff5050No price addon found. Install Auctionator (or TSM / Countinghouse) and scan the AH.|r")
+    local target = ns.ListTarget()
+    active:SetText(src and ("Using: " .. src .. (target and (". The shopping list goes to " .. target .. ".") or "")) or "|cffff5050No price addon found. Install Auctionator (or TSM / Countinghouse / Profiteer) and scan the AH.|r")
     scan:SetEnabled(ns.SkillUpAPI() ~= nil)
   end
   panel:SetScript("OnShow", panel.Refresh)

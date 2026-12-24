@@ -161,3 +161,67 @@ function ForeverCoreGlobal.CharacterKey() end
 
 ---@type ForeverCoreGlobal?
 ForeverCore = nil
+
+-- Forever Profiteer ---------------------------------------------------------------------------
+-- Internals, not public API: the add-on's own namespace, which it leaves global for debugging.
+-- Checked against Forever Profiteer 0.9.1 (Pricing/Market.lua, UI/BuyList.lua,
+-- Scanning/AuctionScan.lua, Core/Init.lua). Only Profiteer.lua calls these, after checking each.
+
+---@class ForeverProfiteerMarket
+local ForeverProfiteerMarket = {}
+
+--- The newest price known, or nil. neutral: the Blackwater AH instead of the faction's.
+---@param itemID number
+---@param neutral boolean?
+---@return number? copper
+---@return number? quantity 0 when a newer scan found none listed
+---@return number? ageSeconds
+---@return string? source
+function ForeverProfiteerMarket.Current(itemID, neutral) end
+
+---@class ForeverProfiteerList
+---@field name string
+
+---@class ForeverProfiteerBuyList
+local ForeverProfiteerBuyList = {}
+
+---@return ForeverProfiteerList[]
+function ForeverProfiteerBuyList:Lists() end
+
+---@return ForeverProfiteerList
+function ForeverProfiteerBuyList:Current() end
+
+---@param index number
+function ForeverProfiteerBuyList:Select(index) end
+
+--- Makes a list and selects it.
+---@param name string
+function ForeverProfiteerBuyList:NewList(name) end
+
+--- Empties the selected list.
+function ForeverProfiteerBuyList:Clear() end
+
+--- Adds to the selected list, on top of the quantity it already has.
+---@param itemID number
+---@param quantity number
+---@param maxPrice number?
+---@param quiet boolean?
+function ForeverProfiteerBuyList:Add(itemID, quantity, maxPrice, quiet) end
+
+--- Searches the selected list in its own window; only says so in chat when the AH isn't open.
+function ForeverProfiteerBuyList:SearchAll() end
+
+---@class ForeverProfiteerGlobal
+---@field db table? its saved variables, once loaded
+---@field Market ForeverProfiteerMarket
+---@field BuyList ForeverProfiteerBuyList
+---@field Scan { open: boolean? }
+local ForeverProfiteerGlobal = {}
+
+--- Listens to one of its messages; "SCAN_DONE" fires when its AH scan ends.
+---@param message string
+---@param callback fun(message: string, ...)
+function ForeverProfiteerGlobal:On(message, callback) end
+
+---@type ForeverProfiteerGlobal?
+ForeverProfiteer = nil

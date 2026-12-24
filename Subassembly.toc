@@ -6,7 +6,7 @@
 ## IconTexture: Interface\AddOns\Subassembly\media\icon
 ## SavedVariables: SubassemblyDB
 ## SavedVariablesPerCharacter: SubassemblyCharDB
-## OptionalDeps: Auctionator, TradeSkillMaster, Countinghouse, SkillUpForever, ForeverCore, Bagnon, BagBrother, Syndicator, LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0
+## OptionalDeps: Auctionator, TradeSkillMaster, Countinghouse, ForeverProfiteer, SkillUpForever, ForeverCore, Bagnon, BagBrother, Syndicator, LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0
 ## AddonCompartmentFunc: Subassembly_OnAddonCompartmentClick
 ## X-License: MIT
 ## X-Website: https://github.com/42ndDesign/Subassembly
@@ -24,6 +24,7 @@ Gather.lua
 Recipes.lua
 CraftLog.lua
 Prices.lua
+Profiteer.lua
 Inventory.lua
 Mail.lua
 Model.lua
