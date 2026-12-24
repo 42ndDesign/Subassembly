@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.11.5
 
 - **See what a craft cost from its base materials.** "Last crafted" and the Craft Log charge a part at its price, even when you made it yourself, so a craft of several tiers can look like it barely gains. The new option **Show crafting costs from base materials** (off by default) counts parts you crafted at what their own materials cost, through every tier. Item tooltips then also show **Break-even on the AH**: the lowest listing that covers that cost after the AH's 5% cut (deposit not included). It works for crafts already in your log. The log doesn't see sales, so parts you crafted, sold and bought again can count as crafted.
 
