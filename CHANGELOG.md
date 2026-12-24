@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.11.4
 
 - **The craft log prices a batch at what the batch costs.** Each cast's reagents were priced for that one cast, so a live quote only ever counted the cheapest few listings, even when the batch bought far more. They're now priced for the whole batch (a Craft Next batch, or Create All), or for the total your plans need when the planner prices the item that way, as Shopping does.
 - **Materials you hold get crafted.** A part only stayed on Make for the materials you held if it was already on Make. When its price tipped to Buy (a live quote walked deep for the whole amount, as if you held none of it), its step left the Queue. Craft Next then showed the next character's step ("Mail N items to …") with your ore still in your bags. A part now goes on Make when you hold at least half of every material its crafts take.
