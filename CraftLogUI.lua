@@ -87,7 +87,8 @@ local function refreshChart(h)
 end
 
 local function refreshDetail()
-  local h = selected and ns.CraftHistory(selected)
+  local base = ns.settings.baseMaterialCost
+  local h = selected and ns.CraftHistory(selected, base)
   local empty = not h or h.made == 0
   frame.detail:SetShown(not empty)
   frame.emptyDetail:SetShown(empty)
@@ -108,6 +109,7 @@ local function refreshDetail()
   t[4].value:SetText(h.saves and shortSigned(h.saves) or "|cff888888-|r")
   frame.history = h
 
+  frame.chart.label:SetText(base and "Cost each from base materials, per day you crafted it" or "Cost each, per day you crafted it")
   refreshChart(h)
   frame.batches:SetData(h.batches)
   frame.note:SetShown(false)
@@ -143,6 +145,7 @@ end
 ns.On("SUB_CRAFT_LOGGED", refreshSoon)
 ns.On("SUB_ITEM_LOADED", refreshSoon)
 ns.On("SUB_SCAN_DONE", refreshSoon)
+ns.On("SUB_SETTINGS_CHANGED", refreshSoon)
 
 -- ---------------------------------------------------------------------------------------------
 -- Build
@@ -223,11 +226,11 @@ end
 local function buildChart(d)
   local label = W.Text(d, "GameFontNormalSmall")
   label:SetPoint("TOPLEFT", 0, -104)
-  label:SetText("Cost each, per day you crafted it")
 
   local chart = W.Panel(d, W.COLOR.panel, W.COLOR.dimTrim)
   chart:SetSize(RW, 110)
   chart:SetPoint("TOPLEFT", 0, -120)
+  chart.label = label
   chart.bars = {}
   local slot = (RW - 20) / MAX_BARS
   for i = 1, MAX_BARS do
@@ -291,6 +294,10 @@ local function batchTooltip(row)
     local unit = rg.priced and rg.qty > 0 and rg.cost / rg.qty or nil
     GameTooltip:AddDoubleLine(rg.qty .. " " .. ns.ItemName(rg.itemID) .. (unit and (" at " .. ns.Money(unit)) or ""),
       (rg.priced and ns.Money(rg.cost) or ns.Money(nil)) .. (rg.now and "~" or ""), 1, 1, 1, 1, 1, 1)
+    if rg.crafted > 0 then
+      GameTooltip:AddLine("   " .. (rg.crafted < rg.qty and rg.crafted .. " of them" or "all") .. " crafted, at what they cost to make",
+        0.8, 0.8, 0.8)
+    end
   end
   GameTooltip:AddDoubleLine("Total", ns.Money(b.cost), 1, 0.82, 0, 1, 1, 1)
   GameTooltip:AddDoubleLine("Each", ns.Money(b.each), 1, 0.82, 0, 1, 1, 1)
@@ -389,7 +396,8 @@ local function build()
     frame.tiles[i] = tile(d, label, (i - 1) * (tileW + 6), tileW)
   end
   W.Tip(frame.tiles[2], "Average cost each", "Reagents for the crafts of the last 30 days (all time if none), "
-    .. "priced at what they cost to buy when you crafted, divided by the units made.")
+    .. "priced at what they cost to buy when you crafted, divided by the units made. With \"Show crafting costs from "
+    .. "base materials\" on (Options), parts you crafted count at what their own materials cost.")
   W.Tip(frame.tiles[3], "AH now", "The lowest listing in your last AH scan.")
   W.Tip(frame.tiles[4], "Making saves", "AH now minus the average cost each: what making one saved over buying it. "
     .. "Before the AH's 5% cut, so it isn't sale profit.")

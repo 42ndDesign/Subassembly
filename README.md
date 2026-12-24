@@ -47,6 +47,7 @@ python3 tests/run.py     # planner engine against the real Gnomish Universal Rem
 python3 tests/smoke.py   # whole addon against a mock client: scan, plan, shop, craft
 python3 tests/api.py     # public API (Subassembly.API.v1) against the same mock client
 python3 tests/counts.py  # what recalculates when: crafts, loot, vendor buying (virtual clock)
+python3 tests/basecost.py # crafting costs from base materials: tooltip, Craft Log
 python3 tests/queue.py   # the Queue: picking and moving steps, craft time
 ```
 

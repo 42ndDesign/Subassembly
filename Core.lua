@@ -28,6 +28,7 @@ local DEFAULTS = {
     opportunitySort = "margin", -- Opportunities order: "margin", "profit" (per craft) or "rate" (gold per hour)
     opportunityShowPlanned = false, -- Opportunities lists items that already have a plan too
     tooltipLastCrafted = true, -- item tooltips show what the last batch you crafted cost each
+    baseMaterialCost = false, -- crafting costs count the parts you crafted at what they cost to make, not their price
   },
   recipes = {},      -- [recipeID] = { name, output, yield, reagents={{id,qty}}, prof, profName, icon, src, seen }
   professions = {},  -- [profKey] = { name, skillLineID, spell }
