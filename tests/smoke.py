@@ -1097,6 +1097,21 @@ check("moved left of the other button", L("SubassemblyProfessionsButton._x") == 
 check("clear of it, 2 px apart", L("TSMBUTTON:GetLeft()") - L("SubassemblyProfessionsButton:GetRight()") == 2)
 L("function() TSMBUTTON:Hide(); ProfessionsFrame:Hide(); ProfessionsFrame:Show(); FlushTimers() end")()
 check("back beside Blizzard's buttons when it's gone", L("SubassemblyProfessionsButton._x") == -2, L("SubassemblyProfessionsButton._x"))
+# Nameplates (Plater parents them to UIParent) can't be measured: the client logs a taint error
+# for each try. Unit frames are never title bar buttons, so they're skipped unread.
+L("""function()
+  MEASURED_PLATE = false
+  local plate = CreateFrame("Button", "NamePlate2PlaterUnitFrame", UIParent)
+  plate.unit, plate.namePlateUnitToken = "nameplate1", "nameplate1"
+  for _, k in ipairs({ "GetLeft", "GetRight", "GetTop", "GetBottom", "GetEffectiveScale" }) do
+    plate[k] = function() MEASURED_PLATE = true end
+  end
+  local kids = { UIParent:GetChildren() }
+  UIParent.GetChildren = function() return plate, table.unpack(kids) end
+  ProfessionsFrame:Hide(); ProfessionsFrame:Show(); FlushTimers()
+  UIParent.GetChildren = function() return table.unpack(kids) end
+end""")()
+check("nameplates aren't measured", not L("MEASURED_PLATE"))
 
 print()
 for line in list(L("printed").values())[-8:]:

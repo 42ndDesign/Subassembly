@@ -1022,14 +1022,23 @@ local function screenRect(f)
   return l * s, r * s, t * s, b * s
 end
 
+-- Unit frames (nameplates: Plater parents its own to UIParent) are never title bar buttons, and
+-- the client won't let add-ons measure them: each try logs a taint error. Told apart by the
+-- fields unit frames carry, which reading doesn't measure.
+local function isUnitFrame(c)
+  return rawget(c, "unit") ~= nil or rawget(c, "displayedUnit") ~= nil
+    or rawget(c, "namePlateUnitToken") ~= nil or rawget(c, "UnitFrame") ~= nil
+end
+
 -- Another add-on's small button over ours in the title bar (TSM puts one there), and its left
--- edge in screen pixels, or nil. Forbidden frames can't be read; large frames are panels.
+-- edge in screen pixels, or nil. Forbidden frames and unit frames can't be read; large frames
+-- are panels.
 local function titleButtonOver(b, parents)
   local l, r, t, bot = screenRect(b)
   if not l then return end
   for _, parent in ipairs(parents) do
     for _, c in ipairs({ parent:GetChildren() }) do
-      if c ~= b and not (c.IsForbidden and c:IsForbidden()) and c:IsVisible() then
+      if c ~= b and not (c.IsForbidden and c:IsForbidden()) and not isUnitFrame(c) and c:IsVisible() then
         local cl, cr, ct, cb = screenRect(c)
         if cl and cr - cl <= 120 * (c:GetEffectiveScale() or 1) and ct - cb <= 40 * (c:GetEffectiveScale() or 1)
           and cl < r and l < cr and cb < t and bot < ct then
