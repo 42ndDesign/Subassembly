@@ -12,7 +12,13 @@ local INCOMING_MAX_AGE = 2 * 3600 -- forget a purchase no mailbox has shown afte
 local SENT_MAX_AGE = 30 * 86400   -- mail to your own characters: kept as long as the game keeps mail
 
 local mailOpen = false
-function ns.MailIsOpen() return mailOpen end
+-- MAIL_SHOW and MAIL_CLOSED, checked against the mail window: if MAIL_CLOSED is ever missed,
+-- the flag alone would say you're at a mailbox anywhere (and Send mail would wait forever).
+local function isOpen()
+  if mailOpen and MailFrame and not MailFrame:IsShown() then mailOpen = false end
+  return mailOpen
+end
+function ns.MailIsOpen() return isOpen() end
 
 local function myRecord()
   local c = ns.db.characters[ns.CharKey()]
@@ -90,7 +96,7 @@ end
 -- inboxOnly: just what a mailbox showed, i.e. what Take from mail can actually take.
 function ns.MailCounts(inboxOnly)
   local counts = {}
-  if mailOpen then ns.char.inbox = readInbox() end
+  if isOpen() then ns.char.inbox = readInbox() end
   for id, n in pairs(ns.char.inbox or {}) do counts[id] = n end
   if not inboxOnly then
     local rec = myRecord()
@@ -124,7 +130,7 @@ end
 
 ns.On("MAIL_SHOW", function() mailOpen = true; ns.Fire("SUB_INVENTORY_CHANGED") end)
 ns.On("MAIL_INBOX_UPDATE", function() snapshot(); ns.Fire("SUB_INVENTORY_CHANGED") end)
-ns.On("MAIL_CLOSED", function() snapshot(); mailOpen = false; ns.Fire("SUB_INVENTORY_CHANGED") end)
+ns.On("MAIL_CLOSED", snapshot)
 
 -- ---------------------------------------------------------------------------------------------
 -- Things on the way: AH purchases and mail sent to your own characters
@@ -224,6 +230,16 @@ ns.On("MAIL_FAILED", function()
   pendingSend = nil
   if sendWaiter then local f = sendWaiter; sendWaiter = nil; f(false) end
 end)
+-- Its own handler, so a failed snapshot can't leave the mailbox "open". A letter still waiting
+-- for its answer won't get one now. The mail window hiding counts too, in case MAIL_CLOSED is missed.
+local function closed()
+  if not mailOpen and not sendWaiter then return end
+  mailOpen = false
+  if sendWaiter then local f = sendWaiter; sendWaiter = nil; f(false, "closed") end
+  ns.Fire("SUB_INVENTORY_CHANGED")
+end
+ns.On("MAIL_CLOSED", closed)
+if MailFrame then MailFrame:HookScript("OnHide", closed) end
 
 -- ---------------------------------------------------------------------------------------------
 -- Take from mail: planned materials only, one attachment at a time, never COD or money
@@ -241,7 +257,7 @@ end
 -- What to take now: planned attachments in craft order, while they fit (Gather.lua). Only
 -- readable at a mailbox.
 function ns.MailTakePlan()
-  if not mailOpen then return end
+  if not isOpen() then return end
   if not ns.model then ns.Recalc() end
   local chunks = {}
   for i = 1, GetInboxNumItems() do
@@ -266,7 +282,7 @@ function ns.TakeFromMail(quiet, done)
     if done then done() end
   end
   if taking then return end
-  if not mailOpen then return bail("open a mailbox first.") end
+  if not isOpen() then return bail("open a mailbox first.") end
   if InCombatLockdown() then return bail() end
   ns.Recalc()
   if not next(ns.model.alloc.collect or {}) then return bail("nothing planned is in the mail.") end
@@ -291,7 +307,7 @@ function ns.TakeFromMail(quiet, done)
     if done then C_Timer.After(0.7, done) end
   end
   local function step()
-    if not mailOpen then return finish() end
+    if not isOpen() then return finish() end
     -- find the next wanted attachment; indexes shift as emptied letters disappear, so rescan
     local found
     for i = 1, GetInboxNumItems() do
@@ -332,6 +348,7 @@ end
 -- mailed, up to 12 stacks a letter. Bank items come out with Grab from bank first.
 -- ---------------------------------------------------------------------------------------------
 local ATTACH_SEND = ATTACHMENTS_MAX_SEND or 12
+local SEND_TIMEOUT = 30 -- seconds to wait for MAIL_SEND_SUCCESS or MAIL_FAILED
 local SUBJECT = "Subassembly: materials"
 
 -- Mail goes to the full name: Forever characters have a first and last name ("Jaygee Smith").
@@ -379,7 +396,7 @@ function ns.SendToAlts(quiet, done, afterTake)
     if done then done() end
   end
   if sending or taking then return end
-  if not mailOpen then return bail("open a mailbox first.") end
+  if not isOpen() then return bail("open a mailbox first.") end
   if InCombatLockdown() then return bail() end
   ns.Recalc()
   -- planned items still in the mailbox (AH purchases, say) come out first, so they go in the
@@ -428,17 +445,25 @@ function ns.SendToAlts(quiet, done, afterTake)
 
   local step
   local function send(name)
-    sendWaiter = function(ok)
+    local waiter
+    waiter = function(ok, why)
+      if why == "closed" then return finish(("the mailbox closed before the mail to %s was sent."):format(name)) end
+      if why == "timeout" then return finish(("no answer from the server for the mail to %s; check your Sent mail, then press Send mail again."):format(name)) end
       if not ok then return finish(("couldn't send the mail to %s (not enough gold for postage?)."):format(name)) end
       letters, names[name] = letters + 1, true
       slot, used = 0, {}
       C_Timer.After(0.5, step)
     end
+    sendWaiter = waiter
+    local sentAt = GetTime()
+    C_Timer.After(SEND_TIMEOUT, function()
+      if sendWaiter == waiter and GetTime() - sentAt >= SEND_TIMEOUT then sendWaiter = nil; waiter(false, "timeout") end
+    end)
     SendMail(name, SUBJECT, "")
   end
 
   step = function()
-    if not mailOpen then return finish(letters > 0 and nil or "the mailbox closed.") end
+    if not isOpen() then return finish(letters > 0 and nil or "the mailbox closed.") end
     local part = parts[p]
     -- a letter is full, or the next attachment is for someone else: send what's attached
     if slot > 0 and (not part or slot >= ATTACH_SEND or part.to ~= letter.to) then
@@ -520,12 +545,12 @@ end
 -- the inbox (it arrives a moment after MAIL_SHOW), or what's in it would be missed.
 local autoPending = false
 local function autoErrands()
-  if not autoPending or not mailOpen then return end
+  if not autoPending or not isOpen() then return end
   autoPending = false
   snapshot()
   ns.Invalidate()
   local function autoSend()
-    if mailOpen and ns.settings.mailAutoSend then ns.SendToAlts(true) end
+    if isOpen() and ns.settings.mailAutoSend then ns.SendToAlts(true) end
   end
   C_Timer.After(0.3, function()
     if ns.settings.mailAutoTake then ns.TakeFromMail(true, autoSend) else autoSend() end

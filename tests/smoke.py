@@ -783,6 +783,37 @@ L("function() BAGS[0] = {}; NS.Recalc() end")()
 check("once sent: counted as the Banker's, nothing to buy or send",
   L("next(NS.model.alloc.mail) == nil and #NS.model.shopping == 0"), (L("#NS.model.shopping"), L("NS.Count(NS.model.alloc.mail)")))
 check("card: waiting on the Banker", L("NS.NextCard().headline") == "Waiting on Banker Vault", L("NS.NextCard().headline"))
+# A letter the server never answers, or a mailbox that's gone without MAIL_CLOSED, mustn't leave
+# Send mail (and the model, held while it sends) stuck.
+L("""function()
+  NS.db.characters[BANKER].incoming = nil
+  BAGS[0] = { {2841, 10}, {4375, 1}, {814, 2}, {818, 1}, {774, 1} }
+  INBOX, SENDING, MAILED = {}, {}, {}
+  FireEvent('MAIL_SHOW'); FlushTimers(); NS.Recalc()
+  NS.SendToAlts(false); Advance(5) -- SendMail called; no MAIL_SEND_SUCCESS or MAIL_FAILED
+end""")()
+check("no answer yet: still sending", L("NS.IsSendingMail()") and L("#MAILED") == 1)
+L("function() Advance(30) end")()
+check("no answer for 30 s: sending gives up", not L("NS.IsSendingMail()"))
+check("and the model recalculates again", not L("NS.RecalcHeld and NS.RecalcHeld()"))
+L("function() SENDING, MAILED = {}, {}; NS.SendToAlts(false); FlushTimers() end")()
+check("sending again", L("NS.IsSendingMail()"))
+L("function() FireEvent('MAIL_CLOSED'); FlushTimers() end")()
+check("closing the mailbox mid-letter stops sending", not L("NS.IsSendingMail()"))
+L("""function()
+  SENDING, MAILED = {}, {}
+  BAGS[0] = { {2841, 10}, {4375, 1}, {814, 2}, {818, 1}, {774, 1} }
+  MailFrame = CreateFrame('Frame', 'MailFrame')
+  FireEvent('MAIL_SHOW'); FlushTimers()
+  MailFrame:Hide() -- walked away, and the client sent no MAIL_CLOSED
+  NS.Recalc()
+end""")()
+check("mail window gone: not at the mailbox", not L("NS.MailIsOpen()"))
+check("card: Send mail button is off away from a mailbox",
+  L("NS.NextCard().action and NS.NextCard().action.text") == "Send mail at a mailbox" and not L("NS.NextCard().action.enabled"), L("NS.NextCard().headline"))
+L("function() NS.SendToAlts(true); FlushTimers() end")()
+check("Send mail away from a mailbox doesn't start", not L("NS.IsSendingMail()") and L("#MAILED") == 0)
+L("function() FireEvent('MAIL_CLOSED'); MailFrame = nil; BAGS[0] = {}; NS.Recalc() end")()
 L("""function()
   BAGS[0] = SAVEDBAGS; NS.db.characters[BANKER].incoming = nil
   NS.db.characters[ME].recipes[9269] = true; NS.db.characters[BANKER].recipes[9269] = nil
