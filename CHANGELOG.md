@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.12.0-beta.1
 
 - **Works with Forever Profiteer.** Profiteer is a new price source in Options, so Subassembly can use its scans and its desktop app's prices, with no Auctionator needed. Send to Profiteer puts everything you still need to buy on a Profiteer shopping list called "Subassembly", and with the Auction House open Profiteer searches it. With both add-ons installed, prices and the shopping list go to whichever comes first in Options (Auctionator, unless you change it). You don't need Profiteer's "Stand in for Auctionator" setting.
 
