@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.12.1
+
+- **No more taint errors from ping markers.** v0.11.7 stopped Subassembly measuring nameplates when a profession window opened, but it still measured the marker the game puts on a ping ("PingPin … Can't measure restricted regions"). To place its title bar button it now looks only at the profession window's own buttons, where TradeSkillMaster puts its button, and never at anything else on the screen.
+
 ## v0.12.0
 
 - **Works with Forever Profiteer.** Profiteer is a new price source in Options, so Subassembly can use its scans and its desktop app's prices, with no Auctionator needed. Send to Profiteer puts everything you still need to buy on a Profiteer shopping list called "Subassembly", and with the Auction House open Profiteer searches it. With both add-ons installed, prices and the shopping list go to whichever comes first in Options (Auctionator, unless you change it). You don't need Profiteer's "Stand in for Auctionator" setting.
