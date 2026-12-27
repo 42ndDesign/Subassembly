@@ -33,23 +33,54 @@ end
 
 local function dockTarget()
   if not ns.settings.dock then return end
-  if AuctionHouseFrame and AuctionHouseFrame:IsShown() then return AuctionHouseFrame end
+  if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+    return ns.ProfiteerWindow() or AuctionHouseFrame
+  end
   if ProfessionsFrame and ProfessionsFrame:IsShown() then return ProfessionsFrame end
   if BankFrame and BankFrame:IsShown() and ns.BankIsOpen() then return BankFrame end
   if MailFrame and MailFrame:IsShown() and ns.MailIsOpen() then return MailFrame end
 end
 
+-- Which side of Profiteer's window has room for ours, or nil. It's wide and opens mid-screen, and
+-- the player can move it anywhere.
+local function sideWithRoom(target, gap)
+  local left, right = target:GetLeft(), target:GetRight()
+  if not left or not right then return "RIGHT" end
+  local scale = target:GetEffectiveScale()
+  local need = (frame:GetWidth() + gap) * frame:GetEffectiveScale()
+  if right * scale + need <= UIParent:GetRight() * UIParent:GetEffectiveScale() then return "RIGHT" end
+  if left * scale >= need then return "LEFT" end
+end
+
+-- Profiteer (and TSM) hide Blizzard's AH window by moving it far off the screen, still shown.
+local function offScreen(target)
+  local left = target:GetLeft()
+  return left ~= nil and left * target:GetEffectiveScale() >= UIParent:GetRight() * UIParent:GetEffectiveScale()
+end
+
 function ns.Dock()
   if not frame or InCombatLockdown() then return end
   local target = dockTarget()
-  frame.docked = target ~= nil
-  if target then
+  local profiteer = target ~= nil and target == ns.ProfiteerWindow()
+  -- Forever's profession window has a column of profession tabs past its right edge
+  local gap = (target == ProfessionsFrame) and 66 or 4
+  local side = target and "RIGHT"
+  if profiteer then side = sideWithRoom(target, gap)
+  elseif target and target == AuctionHouseFrame and offScreen(target) then side = nil end
+  frame.docked = side ~= nil
+  -- Profiteer's window is a layer above ours: with no room beside it, ours has to sit on top of it
+  frame:SetFrameStrata(profiteer and "HIGH" or "MEDIUM")
+  if side then
     frame:ClearAllPoints()
-    -- Forever's profession window has a column of profession tabs past its right edge
-    local gap = (target == ProfessionsFrame) and 66 or 4
-    frame:SetPoint("TOPLEFT", target, "TOPRIGHT", gap, 0)
+    if side == "RIGHT" then frame:SetPoint("TOPLEFT", target, "TOPRIGHT", gap, 0)
+    else frame:SetPoint("TOPRIGHT", target, "TOPLEFT", -gap, 0) end
+  elseif profiteer and not (ns.db.window and ns.db.window.point) then
+    frame:ClearAllPoints()
+    frame:SetPoint("RIGHT", UIParent, "RIGHT", -4, 0) -- until it's dragged somewhere
+    frame:Raise()
   else
     restorePosition()
+    if profiteer then frame:Raise() end
   end
 end
 
@@ -906,6 +937,8 @@ local function hookFrame(f)
       autoOpened = true
     end
     ns.Dock()
+    -- an add-on that hides Blizzard's AH window moves it away just after it opens
+    if f == AuctionHouseFrame then C_Timer.After(0.1, ns.Dock) end
   end)
   f:HookScript("OnHide", function()
     if InCombatLockdown() then return end

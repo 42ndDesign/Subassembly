@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.12.0-beta.2
+
+- **The window docks to Forever Profiteer's.** At the Auction House, Profiteer hides Blizzard's window by moving it far off the screen, and Subassembly followed it there. It now docks beside Profiteer's window, on the right or on the left, wherever there's room, and moves when you drag that window. With no room on either side it sits on top, and you can drag it where you like.
+- **Profiteer's Buy box starts at the quantity you need.** After Search in Profiteer, picking an item's price fills the box beside Buy with what the shopping list still needs, as Auctionator does, instead of 1. It goes down as you buy, stays within Profiteer's own buy limits, and leaves a number you typed alone. Use the Buy button: double-clicking a price still buys the quantity set in Profiteer's settings.
+
 ## v0.12.0-beta.1
 
 - **Works with Forever Profiteer.** Profiteer is a new price source in Options, so Subassembly can use its scans and its desktop app's prices, with no Auctionator needed. Send to Profiteer puts everything you still need to buy on a Profiteer shopping list called "Subassembly", and with the Auction House open Profiteer searches it. With both add-ons installed, prices and the shopping list go to whichever comes first in Options (Auctionator, unless you change it). You don't need Profiteer's "Stand in for Auctionator" setting.
