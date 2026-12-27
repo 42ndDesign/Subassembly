@@ -520,8 +520,7 @@ end
 local MENU_ROWS = 15 -- All plans + 14; more scroll with the mouse wheel
 
 local function buildMenu()
-  local menu = W.Panel(frame, { 0.05, 0.045, 0.035, 0.98 }, W.COLOR.trim)
-  menu:SetFrameStrata("DIALOG")
+  local menu = W.Menu(frame)
   menu:SetWidth(INNER)
   menu:SetPoint("TOPLEFT", frame.selector, "BOTTOMLEFT", 0, -2)
   menu:EnableMouse(true)

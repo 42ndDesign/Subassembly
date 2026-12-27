@@ -652,8 +652,7 @@ function ns.BuildListsPage(page, width)
   end)
 
   -- the picker's menu
-  local menu = W.Panel(page, { 0.05, 0.045, 0.035, 0.98 }, W.COLOR.trim)
-  menu:SetFrameStrata("DIALOG")
+  local menu = W.Menu(page)
   menu:SetWidth(width)
   menu:SetPoint("TOPLEFT", sel, "BOTTOMLEFT", 0, -2)
   menu:EnableMouse(true)
@@ -853,8 +852,7 @@ function ns.BuildListsPage(page, width)
   end)
 
   -- the suggestions open upward, over the list
-  local drop = W.Panel(page, { 0.05, 0.045, 0.035, 0.98 }, W.COLOR.trim)
-  drop:SetFrameStrata("DIALOG")
+  local drop = W.Menu(page)
   drop:SetWidth(width - 20)
   drop:SetPoint("BOTTOMLEFT", search, "TOPLEFT", -6, 2)
   drop:Hide()

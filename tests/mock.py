@@ -31,6 +31,20 @@ end
 function Frame:CreateFontString() return newFrame("FontString", nil, self) end
 function Frame:CreateTexture() return newFrame("Texture", nil, self) end
 function Frame:GetParent() return self._parent end
+-- As in the client: a frame's layer passes to its children when it changes, except to frames whose
+-- layer is fixed (those ignore SetFrameStrata too).
+function Frame:GetFrameStrata()
+  local parent = rawget(self, "_parent")
+  return rawget(self, "_strata") or (parent and parent:GetFrameStrata()) or "MEDIUM"
+end
+function Frame:SetFrameStrata(strata)
+  if rawget(self, "_fixedStrata") or self:GetFrameStrata() == strata then return end
+  self._strata = strata
+  for _, f in ipairs(allFrames) do
+    if rawget(f, "_parent") == self then f:SetFrameStrata(strata) end
+  end
+end
+function Frame:SetFixedFrameStrata(fixed) self._fixedStrata = fixed end
 function Frame:CreateAnimationGroup() return newFrame("AnimationGroup") end
 function Frame:CreateAnimation() return newFrame("Animation") end
 function Frame:SetScript(k, fn) self._scripts[k] = fn end

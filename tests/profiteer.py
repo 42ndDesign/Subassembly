@@ -121,6 +121,13 @@ check("and its button works", L("NS.NextCard().action.enabled") is True)
 L("function() NS.model.ahRows = {}; NS.ExportShoppingList() end")()
 check("nothing to buy leaves the list alone", L(f"#{LISTS}[2].items") == 2)
 
+def menus_on_top(L):
+    """The plan menu, the Lists menu and the item search: anything lower and the window shows through."""
+    return L("""(function() for _, f in ipairs(MENUS) do
+      if f:GetFrameStrata() ~= 'DIALOG' or (f.rows and f.rows[1]:GetFrameStrata() ~= 'DIALOG') then return false end
+    end return #MENUS end)()""")
+
+
 print("Docking at the Auction House")
 # Profiteer hides Blizzard's window by moving it far off the screen: it still counts as shown.
 BUILT_LATER = r"""
@@ -146,7 +153,11 @@ WINDOWS = r"""function()
   function SubassemblyFrame:GetWidth() return 464 end
   function SubassemblyFrame:GetEffectiveScale() return 1 end
   function SubassemblyFrame:SetPoint(...) DOCK = { ... } end
-  function SubassemblyFrame:SetFrameStrata(s) STRATA = s end
+  MENUS = {}
+  for _, f in ipairs(ALLFRAMES()) do
+    local parent = rawget(f, '_parent')
+    if parent and f:GetFrameStrata() == 'DIALOG' and parent:GetFrameStrata() ~= 'DIALOG' then MENUS[#MENUS + 1] = f end
+  end
 end"""
 
 
@@ -160,13 +171,15 @@ def at_ah(extra=""):
 L = at_ah()
 check("beside Profiteer's window, not the parked one", L("DOCK[2] == ForeverProfiteerFrame"), L("DOCK[2] and DOCK[2]:GetName()"))
 check("on its right", L("DOCK[1] == 'TOPLEFT' and DOCK[3] == 'TOPRIGHT'"))
-check("not behind it", L("STRATA") == "HIGH", L("STRATA"))
+check("not behind it", L("SubassemblyFrame:GetFrameStrata()") == "HIGH", L("SubassemblyFrame:GetFrameStrata()"))
+check("menus stay above the window", menus_on_top(L) == 3, menus_on_top(L))
 L("function() ForeverProfiteerFrame.L, ForeverProfiteerFrame.R = 1000, 2080; RunScript_(ForeverProfiteerFrame, 'OnDragStop') end")()
 check("dragged to the right edge: on its left", L("DOCK[1] == 'TOPRIGHT' and DOCK[3] == 'TOPLEFT'"), L("DOCK[1]"))
 L("function() ForeverProfiteerFrame.L, ForeverProfiteerFrame.R = 100, 2033; RunScript_(ForeverProfiteerFrame, 'OnDragStop') end")()
 check("no room either side: free to drag, on the screen", L("DOCK[2] == UIParent and not SubassemblyFrame.docked"))
 L("function() AuctionHouseFrame.L, AuctionHouseFrame.R = 16, 816; ForeverProfiteerFrame:Hide() end")()
-check("switched to Blizzard's window: beside that", L("DOCK[2] == AuctionHouseFrame") and L("STRATA") == "MEDIUM", L("STRATA"))
+check("switched to Blizzard's window: beside that", L("DOCK[2] == AuctionHouseFrame") and L("SubassemblyFrame:GetFrameStrata()") == "MEDIUM", L("SubassemblyFrame:GetFrameStrata()"))
+check("and the menus still above it", menus_on_top(L) == 3, menus_on_top(L))
 L("function() ForeverProfiteerFrame:Show(); AuctionHouseFrame:Hide() end")()
 check("Profiteer open away from the AH: not docked to it", L("DOCK[2] ~= ForeverProfiteerFrame"))
 L = at_ah("ForeverProfiteer.MainWindow.Show = function() end;")
