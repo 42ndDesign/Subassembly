@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.11.6
 
 - **Send mail no longer gets stuck.** If Subassembly missed the mailbox closing, it still thought you were at one: the Next card said "At the mailbox", and Send mail started without a mailbox, then waited forever for the server to answer. It held the plan's recalculation the whole time, so Next stopped moving even with crafts ready. Now the mail window closing counts as leaving the mailbox, closing the mailbox stops a send that's waiting, and a letter with no answer after 30 seconds gives up and says so in chat.
 
