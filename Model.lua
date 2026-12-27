@@ -63,8 +63,8 @@ local function allocatePlans(ctx, plans, inScope)
 
   local pool = ns.BuildPool(wanted)
   local keptOnAlt = ns.DropKeptOnAlts(pool)
-  -- What you own anywhere: a part that was on Make stays there while you hold its materials.
-  -- Rebuild the trees that remember a Make choice, now that holdings are known.
+  -- What you own anywhere: a part whose materials you hold goes on Make (Planner buildNode).
+  -- Rebuild the trees now that holdings are known.
   ctx.held = function(id)
     local p = pool[id]
     if not p then return 0 end
@@ -73,12 +73,8 @@ local function allocatePlans(ctx, plans, inScope)
     return n
   end
   for _, entry in ipairs(entries) do
-    local remembers = false
-    for _, choice in pairs(entry.plan.auto or {}) do if choice == "make" then remembers = true break end end
-    if remembers then
-      local ok, root = pcall(Planner.BuildTree, ctx, entry.plan)
-      if ok then entry.root = root else geterrorhandler()(root) end
-    end
+    local ok, root = pcall(Planner.BuildTree, ctx, entry.plan)
+    if ok then entry.root = root else geterrorhandler()(root) end
     Planner.RememberChoices(entry.plan, entry.root)
   end
   local alloc = Planner.NewAllocation()

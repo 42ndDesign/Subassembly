@@ -122,12 +122,18 @@ local function buildNode(ctx, itemID, qty, overrides, ancestors, depth, isRoot, 
       and math.abs(node.buyTotal - node.makeTotal) < node.buyTotal * Planner.SWITCH_MARGIN then
       auto = was; node.steady = true
     end
-    -- It was on Make and you hold its materials (likely bought for it): keep making it. Buying
-    -- the cheap listings raises the next quote, and that mustn't strand what you just bought.
-    if auto == "buy" and was == "make" and ctx.held then
+    -- You hold its materials: make it. Buying the cheap listings raises the next quote, and that
+    -- mustn't strand what you just bought; nor should a quote walked for the whole amount, as if
+    -- none of it were in your bags. Kept on Make when it was there and you hold any of them; put
+    -- on Make when you hold at least half of every material its crafts take.
+    if auto == "buy" and ctx.held then
+      local any, most = false, true
       for _, reagent in ipairs(best.recipe.reagents) do
-        if (ctx.held(reagent[1]) or 0) > 0 then auto = "make"; node.held = true break end
+        local held = ctx.held(reagent[1]) or 0
+        if held > 0 then any = true end
+        if held * 2 < reagent[2] * best.crafts then most = false end
       end
+      if (was == "make" and any) or most then auto = "make"; node.held = true end
     end
   elseif node.canMake then auto = "make"
   else auto = "buy" end
@@ -314,7 +320,7 @@ end
 
 -- Takes up to `need` of itemID for use by character `at`; returns what's still missing.
 -- part = "own": only what `at` already holds; "rest": everything else (this character's
--- stock, mailed on, then other alts'); nil: both.
+-- stock, mailed on, then other alts'); "mine": this character's stock only, no alts'; nil: all.
 local function take(pool, itemID, need, opts, alloc, at, part)
   local have = pool[itemID]
   if not have or need <= 0 then return need end
@@ -355,7 +361,7 @@ local function take(pool, itemID, need, opts, alloc, at, part)
     end
   end
   -- other characters mail it to whoever needs it
-  if need > 0 and opts.useAlts then
+  if need > 0 and opts.useAlts and part ~= "mine" then
     for _, alt in ipairs(have.alts) do
       n = alt.owner ~= at and math.min(alt.n or 0, need) or 0
       if n > 0 then
@@ -380,13 +386,30 @@ end
 
 local function copy(t) local o = {} for k, v in pairs(t) do o[k] = v end return o end
 
+-- Does another character hold any of itemID?
+local function altsHold(pool, itemID)
+  for _, a in ipairs(pool[itemID] and pool[itemID].alts or {}) do
+    if (a.n or 0) > 0 then return true end
+  end
+  return false
+end
+
 -- `need` of itemID, wanted by character `at`. settling: a deferred alt need being finished.
 local function allocate(choices, itemID, need, pool, opts, alloc, depth, isRoot, guard, at, settling)
   if need <= 0 then return end
   local here = opts.me or "me"
   if not isRoot then
-    if at == here then
+    if at == here and settling then
       need = take(pool, itemID, need, opts, alloc, at)
+    elseif at == here then
+      -- this character's own stock now; alts' stock only once their own steps have had theirs,
+      -- or an alt's materials come here while this character makes more and mails them back
+      need = take(pool, itemID, need, opts, alloc, at, "mine")
+      if need > 0 and opts.useAlts and altsHold(pool, itemID) then
+        alloc.deferred[#alloc.deferred + 1] = { choices = choices, itemID = itemID, need = need,
+          at = at, depth = depth, guard = copy(guard) }
+        return
+      end
     elseif settling then
       need = take(pool, itemID, need, opts, alloc, at, "rest")
     else
@@ -446,7 +469,9 @@ function Planner.Allocate(root, plan, pool, opts, alloc)
   return alloc
 end
 
--- Finishes the alts' needs: from this character's leftover stock, other alts, then make or buy.
+-- Finishes what waited for the alts: their needs (from this character's leftover stock, other
+-- alts, then make or buy), and this character's needs that alts can cover (what the alts don't
+-- use themselves, then make or buy).
 -- Higher-level items go first (by their deepest place in the tree): making a gizmo here claims
 -- this character's bars before bars wanted as they are get mailed off. Making them can add
 -- steps whose own alt needs queue up again: run in rounds until none are left.
@@ -471,7 +496,9 @@ function Planner.Settle(pool, opts, alloc)
 end
 
 -- Steps in craft order: deepest first (reagents before what uses them), then by profession,
--- then by name, so one profession's steps run together.
+-- then by name, so one profession's steps run together. A step's depth is the deepest place it
+-- was allocated, so a part whose deepest use came out of stock can share a depth with the step
+-- that uses it: those are moved so every part's step comes first.
 function Planner.OrderedSteps(alloc)
   local list = {}
   for _, s in pairs(alloc.steps) do list[#list + 1] = s end
@@ -481,6 +508,20 @@ function Planner.OrderedSteps(alloc)
     if pa ~= pb then return pa < pb end
     return (a.recipe.name or "") < (b.recipe.name or "")
   end)
+  for _ = 1, #list * #list do -- each move fixes one pair; parts can't loop (the tree guards that)
+    local moved = false
+    for i = 1, #list do
+      for j = i + 1, #list do
+        if Planner.Makes(list[j], list[i]) then
+          table.insert(list, i, table.remove(list, j))
+          moved = true
+          break
+        end
+      end
+      if moved then break end
+    end
+    if not moved then break end
+  end
   return list
 end
 

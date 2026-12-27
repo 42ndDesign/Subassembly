@@ -5,7 +5,13 @@ local _, ns = ...
 
 local CALLER = "Subassembly"
 local AH_CUT = 0.95
-ns.AH_CUT = AH_CUT -- the public API's break-even uses the same cut
+ns.AH_CUT = AH_CUT
+
+-- The lowest listing price whose proceeds after the AH cut cover a cost, in whole copper.
+-- Deposits not included.
+function ns.BreakEven(cost)
+  return math.ceil(math.ceil(cost - 1e-6) / AH_CUT - 1e-6)
+end
 
 -- ---------------------------------------------------------------------------------------------
 -- Providers: { name, Available(), Price(itemID) -> copper|nil, Age(itemID) -> days|nil }

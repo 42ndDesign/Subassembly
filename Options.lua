@@ -18,6 +18,7 @@ local CHECKS = {
   { "autoOpen", "Open with the profession window, Auction House, bank and mailbox", "Only when you have plans (at the bank or mailbox: only when a plan needs something there)." },
   { "dock", "Dock beside the profession window and Auction House", "Off: the window stays where you drag it." },
   { "tooltipLastCrafted", "Show \"Last crafted\" in item tooltips", "What each one cost in the last batch you crafted, with its reagents priced when you made it, and the date. From the craft log." },
+  { "baseMaterialCost", "Show crafting costs from base materials", "For \"Last crafted\" in tooltips and the Craft Log. Off: a craft costs what its reagents cost to buy, even the parts you made yourself. On: parts you crafted count at what their own materials cost, through every tier, and tooltips add the AH price that breaks even after the 5% cut (deposit not included). Parts with no craft in the log count at their price." },
   { "minimapButton", "Show the minimap button", "Click it to open the planner, right-click for options. Drag it around the minimap. Button collectors and broker bars (Titan Panel, Bazooka...) pick it up too." },
 }
 
@@ -46,7 +47,7 @@ local function build()
       if c[1] == "useAltRecipes" then ns.SetPlansShared(ns.settings.useAltRecipes) end
     end)
     boxes[c[1]] = box
-    y = y - 28
+    y = y - 26
   end
 
   -- price source order: first available is used
