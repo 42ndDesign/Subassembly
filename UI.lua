@@ -1055,28 +1055,18 @@ local function screenRect(f)
   return l * s, r * s, t * s, b * s
 end
 
--- Unit frames (nameplates: Plater parents its own to UIParent) are never title bar buttons, and
--- the client won't let add-ons measure them: each try logs a taint error. Told apart by the
--- fields unit frames carry, which reading doesn't measure.
-local function isUnitFrame(c)
-  return rawget(c, "unit") ~= nil or rawget(c, "displayedUnit") ~= nil
-    or rawget(c, "namePlateUnitToken") ~= nil or rawget(c, "UnitFrame") ~= nil
-end
-
 -- Another add-on's small button over ours in the title bar (TSM puts one there), and its left
--- edge in screen pixels, or nil. Forbidden frames and unit frames can't be read; large frames
--- are panels.
-local function titleButtonOver(b, parents)
+-- edge in screen pixels, or nil. Large frames are panels. Only the window's own children: UIParent
+-- also holds frames pinned to the world (nameplates, PingPin), and measuring one logs a taint error.
+local function titleButtonOver(b, f)
   local l, r, t, bot = screenRect(b)
   if not l then return end
-  for _, parent in ipairs(parents) do
-    for _, c in ipairs({ parent:GetChildren() }) do
-      if c ~= b and not (c.IsForbidden and c:IsForbidden()) and not isUnitFrame(c) and c:IsVisible() then
-        local cl, cr, ct, cb = screenRect(c)
-        if cl and cr - cl <= 120 * (c:GetEffectiveScale() or 1) and ct - cb <= 40 * (c:GetEffectiveScale() or 1)
-          and cl < r and l < cr and cb < t and bot < ct then
-          return c, cl
-        end
+  for _, c in ipairs({ f:GetChildren() }) do
+    if c ~= b and not (c.IsForbidden and c:IsForbidden()) and c:IsVisible() then
+      local cl, cr, ct, cb = screenRect(c)
+      if cl and cr - cl <= 120 * (c:GetEffectiveScale() or 1) and ct - cb <= 40 * (c:GetEffectiveScale() or 1)
+        and cl < r and l < cr and cb < t and bot < ct then
+        return c, cl
       end
     end
   end
@@ -1091,7 +1081,7 @@ local function placeTitleButton(b, f)
     b:ClearAllPoints()
     if neighbour then b:SetPoint("RIGHT", neighbour, "LEFT", -2 - x, 0)
     else b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -50 - x, -3) end
-    local other, left = titleButtonOver(b, { f, UIParent })
+    local other, left = titleButtonOver(b, f)
     if not other then return end
     local _, r = screenRect(b)
     x = x + (r - left) / (b:GetEffectiveScale() or 1) + 2

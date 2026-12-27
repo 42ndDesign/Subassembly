@@ -1097,21 +1097,24 @@ check("moved left of the other button", L("SubassemblyProfessionsButton._x") == 
 check("clear of it, 2 px apart", L("TSMBUTTON:GetLeft()") - L("SubassemblyProfessionsButton:GetRight()") == 2)
 L("function() TSMBUTTON:Hide(); ProfessionsFrame:Hide(); ProfessionsFrame:Show(); FlushTimers() end")()
 check("back beside Blizzard's buttons when it's gone", L("SubassemblyProfessionsButton._x") == -2, L("SubassemblyProfessionsButton._x"))
-# Nameplates (Plater parents them to UIParent) can't be measured: the client logs a taint error
-# for each try. Unit frames are never title bar buttons, so they're skipped unread.
+# Frames the client pins to the world (nameplates, PingPin) are children of UIParent and can't be
+# measured: each try logs a taint error. Nothing outside the profession window is looked at.
 L("""function()
-  MEASURED_PLATE = false
+  MEASURED = nil
   local plate = CreateFrame("Button", "NamePlate2PlaterUnitFrame", UIParent)
-  plate.unit, plate.namePlateUnitToken = "nameplate1", "nameplate1"
-  for _, k in ipairs({ "GetLeft", "GetRight", "GetTop", "GetBottom", "GetEffectiveScale" }) do
-    plate[k] = function() MEASURED_PLATE = true end
+  plate.unit = "nameplate1"
+  local pin = CreateFrame("Frame", "PingPin", UIParent)
+  for _, o in ipairs({ plate, pin }) do
+    for _, k in ipairs({ "GetLeft", "GetRight", "GetTop", "GetBottom", "GetEffectiveScale" }) do
+      o[k] = function(self) MEASURED = self:GetName() end
+    end
   end
-  local kids = { UIParent:GetChildren() }
-  UIParent.GetChildren = function() return plate, table.unpack(kids) end
+  local before = rawget(UIParent, "GetChildren")
+  UIParent.GetChildren = function() return plate, pin end
   ProfessionsFrame:Hide(); ProfessionsFrame:Show(); FlushTimers()
-  UIParent.GetChildren = function() return table.unpack(kids) end
+  UIParent.GetChildren = before
 end""")()
-check("nameplates aren't measured", not L("MEASURED_PLATE"))
+check("nameplates and ping markers aren't measured", L("MEASURED") is None, L("MEASURED"))
 
 print()
 for line in list(L("printed").values())[-8:]:
