@@ -783,6 +783,37 @@ L("function() BAGS[0] = {}; NS.Recalc() end")()
 check("once sent: counted as the Banker's, nothing to buy or send",
   L("next(NS.model.alloc.mail) == nil and #NS.model.shopping == 0"), (L("#NS.model.shopping"), L("NS.Count(NS.model.alloc.mail)")))
 check("card: waiting on the Banker", L("NS.NextCard().headline") == "Waiting on Banker Vault", L("NS.NextCard().headline"))
+# A letter the server never answers, or a mailbox that's gone without MAIL_CLOSED, mustn't leave
+# Send mail (and the model, held while it sends) stuck.
+L("""function()
+  NS.db.characters[BANKER].incoming = nil
+  BAGS[0] = { {2841, 10}, {4375, 1}, {814, 2}, {818, 1}, {774, 1} }
+  INBOX, SENDING, MAILED = {}, {}, {}
+  FireEvent('MAIL_SHOW'); FlushTimers(); NS.Recalc()
+  NS.SendToAlts(false); Advance(5) -- SendMail called; no MAIL_SEND_SUCCESS or MAIL_FAILED
+end""")()
+check("no answer yet: still sending", L("NS.IsSendingMail()") and L("#MAILED") == 1)
+L("function() Advance(30) end")()
+check("no answer for 30 s: sending gives up", not L("NS.IsSendingMail()"))
+check("and the model recalculates again", not L("NS.RecalcHeld and NS.RecalcHeld()"))
+L("function() SENDING, MAILED = {}, {}; NS.SendToAlts(false); FlushTimers() end")()
+check("sending again", L("NS.IsSendingMail()"))
+L("function() FireEvent('MAIL_CLOSED'); FlushTimers() end")()
+check("closing the mailbox mid-letter stops sending", not L("NS.IsSendingMail()"))
+L("""function()
+  SENDING, MAILED = {}, {}
+  BAGS[0] = { {2841, 10}, {4375, 1}, {814, 2}, {818, 1}, {774, 1} }
+  MailFrame = CreateFrame('Frame', 'MailFrame')
+  FireEvent('MAIL_SHOW'); FlushTimers()
+  MailFrame:Hide() -- walked away, and the client sent no MAIL_CLOSED
+  NS.Recalc()
+end""")()
+check("mail window gone: not at the mailbox", not L("NS.MailIsOpen()"))
+check("card: Send mail button is off away from a mailbox",
+  L("NS.NextCard().action and NS.NextCard().action.text") == "Send mail at a mailbox" and not L("NS.NextCard().action.enabled"), L("NS.NextCard().headline"))
+L("function() NS.SendToAlts(true); FlushTimers() end")()
+check("Send mail away from a mailbox doesn't start", not L("NS.IsSendingMail()") and L("#MAILED") == 0)
+L("function() FireEvent('MAIL_CLOSED'); MailFrame = nil; BAGS[0] = {}; NS.Recalc() end")()
 L("""function()
   BAGS[0] = SAVEDBAGS; NS.db.characters[BANKER].incoming = nil
   NS.db.characters[ME].recipes[9269] = true; NS.db.characters[BANKER].recipes[9269] = nil
@@ -1066,6 +1097,21 @@ check("moved left of the other button", L("SubassemblyProfessionsButton._x") == 
 check("clear of it, 2 px apart", L("TSMBUTTON:GetLeft()") - L("SubassemblyProfessionsButton:GetRight()") == 2)
 L("function() TSMBUTTON:Hide(); ProfessionsFrame:Hide(); ProfessionsFrame:Show(); FlushTimers() end")()
 check("back beside Blizzard's buttons when it's gone", L("SubassemblyProfessionsButton._x") == -2, L("SubassemblyProfessionsButton._x"))
+# Nameplates (Plater parents them to UIParent) can't be measured: the client logs a taint error
+# for each try. Unit frames are never title bar buttons, so they're skipped unread.
+L("""function()
+  MEASURED_PLATE = false
+  local plate = CreateFrame("Button", "NamePlate2PlaterUnitFrame", UIParent)
+  plate.unit, plate.namePlateUnitToken = "nameplate1", "nameplate1"
+  for _, k in ipairs({ "GetLeft", "GetRight", "GetTop", "GetBottom", "GetEffectiveScale" }) do
+    plate[k] = function() MEASURED_PLATE = true end
+  end
+  local kids = { UIParent:GetChildren() }
+  UIParent.GetChildren = function() return plate, table.unpack(kids) end
+  ProfessionsFrame:Hide(); ProfessionsFrame:Show(); FlushTimers()
+  UIParent.GetChildren = function() return table.unpack(kids) end
+end""")()
+check("nameplates aren't measured", not L("MEASURED_PLATE"))
 
 print()
 for line in list(L("printed").values())[-8:]:

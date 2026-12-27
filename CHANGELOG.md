@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.12.0-beta.3
 
 - **The plan menu is solid again beside Forever Profiteer's window.** Docking to it put the menu on the same layer as the rest of Subassembly's window, so the text and buttons underneath showed through. The Lists menu and the item search had the same problem.
+- Includes the fixes from v0.11.6 (Send mail getting stuck) and v0.11.7 (nameplate errors with Plater).
 
 ## v0.12.0-beta.2
 
@@ -12,6 +13,14 @@
 ## v0.12.0-beta.1
 
 - **Works with Forever Profiteer.** Profiteer is a new price source in Options, so Subassembly can use its scans and its desktop app's prices, with no Auctionator needed. Send to Profiteer puts everything you still need to buy on a Profiteer shopping list called "Subassembly", and with the Auction House open Profiteer searches it. With both add-ons installed, prices and the shopping list go to whichever comes first in Options (Auctionator, unless you change it). You don't need Profiteer's "Stand in for Auctionator" setting.
+
+## v0.11.7
+
+- **No more nameplate taint errors with Plater.** When a profession window opened, Subassembly measured the frames around its title bar button to step past other add-ons' buttons, including the nameplates Plater puts on the screen. The client doesn't let add-ons measure nameplates, so BugSack filled with "Can't measure restricted regions … Lua Taint: Subassembly". Unit frames such as nameplates are now skipped without being measured.
+
+## v0.11.6
+
+- **Send mail no longer gets stuck.** If Subassembly missed the mailbox closing, it still thought you were at one: the Next card said "At the mailbox", and Send mail started without a mailbox, then waited forever for the server to answer. It held the plan's recalculation the whole time, so Next stopped moving even with crafts ready. Now the mail window closing counts as leaving the mailbox, closing the mailbox stops a send that's waiting, and a letter with no answer after 30 seconds gives up and says so in chat.
 
 ## v0.11.5
 
