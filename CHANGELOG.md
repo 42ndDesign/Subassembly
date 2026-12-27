@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.11.7
 
 - **No more nameplate taint errors with Plater.** When a profession window opened, Subassembly measured the frames around its title bar button to step past other add-ons' buttons, including the nameplates Plater puts on the screen. The client doesn't let add-ons measure nameplates, so BugSack filled with "Can't measure restricted regions … Lua Taint: Subassembly". Unit frames such as nameplates are now skipped without being measured.
 
