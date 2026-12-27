@@ -1,18 +1,10 @@
 # Changelog
 
-## v0.12.0-beta.3
-
-- **The plan menu is solid again beside Forever Profiteer's window.** Docking to it put the menu on the same layer as the rest of Subassembly's window, so the text and buttons underneath showed through. The Lists menu and the item search had the same problem.
-- Includes the fixes from v0.11.6 (Send mail getting stuck) and v0.11.7 (nameplate errors with Plater).
-
-## v0.12.0-beta.2
-
-- **The window docks to Forever Profiteer's.** At the Auction House, Profiteer hides Blizzard's window by moving it far off the screen, and Subassembly followed it there. It now docks beside Profiteer's window, on the right or on the left, wherever there's room, and moves when you drag that window. With no room on either side it sits on top, and you can drag it where you like.
-- **Profiteer's Buy box starts at the quantity you need.** After Search in Profiteer, picking an item's price fills the box beside Buy with what the shopping list still needs, as Auctionator does, instead of 1. It goes down as you buy, stays within Profiteer's own buy limits, and leaves a number you typed alone. Use the Buy button: double-clicking a price still buys the quantity set in Profiteer's settings.
-
-## v0.12.0-beta.1
+## v0.12.0
 
 - **Works with Forever Profiteer.** Profiteer is a new price source in Options, so Subassembly can use its scans and its desktop app's prices, with no Auctionator needed. Send to Profiteer puts everything you still need to buy on a Profiteer shopping list called "Subassembly", and with the Auction House open Profiteer searches it. With both add-ons installed, prices and the shopping list go to whichever comes first in Options (Auctionator, unless you change it). You don't need Profiteer's "Stand in for Auctionator" setting.
+- **Profiteer's Buy box starts at the quantity you need.** After Search in Profiteer, picking an item's price fills the box beside Buy with what the shopping list still needs, as Auctionator does, instead of 1. It goes down as you buy, stays within Profiteer's own buy limits, and leaves a number you typed alone. Use the Buy button: double-clicking a price still buys the quantity set in Profiteer's settings.
+- **The window docks beside Profiteer's.** At the Auction House it sits on the right or left of Profiteer's window, wherever there's room, and moves when you drag that window. With no room on either side it sits on top, and you can drag it where you like.
 
 ## v0.11.7
 
