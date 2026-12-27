@@ -19,8 +19,8 @@ shopping list and queues the crafts across professions.
 - **Leftovers** from multi-yield recipes (e.g. Smelt Bronze makes 2) are credited at market
   value.
 - **Only known recipes.** Unknown recipes are hidden. Alts' recipes are opt-in.
-- **Optional integrations, no hard dependencies.** Prices: Auctionator, TSM, Countinghouse
-  (first available, order configurable). Recipes: scanned from your own profession windows,
+- **Optional integrations, no hard dependencies.** Prices: Auctionator, TSM, Countinghouse,
+  Profiteer (first available, order configurable). Recipes: scanned from your own profession windows,
   with SkillUpForever as an optional fill-in. Alt inventory: BagBrother/Bagnon or Syndicator.
 
 ## Modules (one role per file; no frames outside UI*.lua)
@@ -35,7 +35,7 @@ shopping list and queues the crafts across professions.
 | `Mail.lua` | Inbox snapshot at the mailbox, AH purchases and mail to your own characters noted as on the way, Take from mail |
 | `Planner.lua` | **Pure.** Cost tree, buy/make choice, allocation, shopping list, craft order, opportunities |
 | `Queue.lua` | Craft Next button/keybind, profession switching, completion tracking |
-| `Logistics.lua` | Bank grab, vendor auto-buy, Auctionator shopping list, mail list |
+| `Logistics.lua` | Bank grab, vendor auto-buy, shopping list (Auctionator or Profiteer), mail list |
 | `UI*.lua` | Docked panel: plan picker, Next card, Tree / Shopping / Queue / Opportunities views; options |
 
 ## Planner

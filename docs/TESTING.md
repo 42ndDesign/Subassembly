@@ -148,3 +148,13 @@ Use 2841 (Bronze Bar) below, or substitute an item you craft. Items you have nev
 - [ ] `/run Subassembly.API.v1.ShowWindow("Test")` opens the planner (in combat it prints that it opens after combat).
 - [ ] `/run Subassembly.API.v1.ShowCraftLog("Test", 2841)` opens the Craft Log on that item.
 - [ ] Clean up: delete the "API test" list and the test plan in the UI.
+
+## Forever Profiteer (checked against 0.9.1)
+- [ ] With only Profiteer enabled: `/sub status` says the price source is **Profiteer**, and tree prices match its tooltips. Turning on its "Stand in for Auctionator" and "Stand in for TSM" (/reload) changes nothing here.
+- [ ] Run a Profiteer scan: Subassembly's prices update when it finishes.
+- [ ] Away from the AH, **Send to Profiteer** in Shopping: Profiteer has a "Subassembly" list with every item and quantity, and your other lists are unchanged. Send it again: the same list, quantities not doubled.
+- [ ] At the AH the Next card says **Search in Profiteer** and its Search tab lists the items. Live prices still run.
+- [ ] Subassembly docks beside Profiteer's window, right or left, wherever there's room, and follows when you drag or resize that window. Make it too wide for either side: ours sits on top and can be dragged. Its **Blizzard AH** button: ours moves beside Blizzard's window; switching back, beside Profiteer's. Check with "Hide Blizzard's AH window" on and off. Beside it, open the plan menu, the Lists menu and the item search: solid, nothing shows through.
+- [ ] After **Search in Profiteer**, click an item, then a price: the box beside Buy has the list's quantity. Type another number: it stays. Buy part of it: the box shows what's left. Search for something by name yourself: the box starts where Profiteer's settings say.
+- [ ] Buy one of the items in Profiteer: it leaves Profiteer's list, and shows as on the way in Subassembly.
+- [ ] With Auctionator enabled too: the list goes to Auctionator; pick Profiteer in Options and it goes to Profiteer.

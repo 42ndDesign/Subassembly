@@ -35,8 +35,8 @@ you what to buy, fetch from the bank or mailbox, send to an alt and craft, one s
   plans. Each step's materials go to the character who crafts it. Your miner smelts the bars and
   mails them to your blacksmith, and the blacksmith buys their own vendor reagents. The character
   you're on gets first claim on its bags, mail and bank, so you can craft what you can right away.
-- **Shopping.** One click sends the list to Auctionator. With the AH open, Auctionator searches
-  it straight away. At a vendor, Buy from vendor buys the reagents your plans need, or turn on
+- **Shopping.** One click sends the list to Auctionator or Forever Profiteer. With the AH open, it searches
+  the list straight away. At a vendor, Buy from vendor buys the reagents your plans need, or turn on
   the option to buy them as soon as you open the vendor.
 - **Mail and bank.** What's in your mailbox, what you just bought at the AH and what you mailed
   your own characters all count as yours, so the list doesn't ask you to buy them again. Take
@@ -71,7 +71,7 @@ you what to buy, fetch from the bank or mailbox, send to an alt and craft, one s
 
 You need one price addon. The rest are optional.
 
-- Prices come from Auctionator, TradeSkillMaster or Countinghouse. You pick which comes first.
+- Prices come from Auctionator, TradeSkillMaster, Countinghouse or Forever Profiteer. You pick which comes first.
 - Subassembly reads recipes from your own profession windows and tells you which professions it
   hasn't read yet. SkillUpForever can fill in professions you haven't opened and alts it has seen.
 - BagBrother/Bagnon or Syndicator tell it what your alts hold, if you opt in. Shopping then lists
@@ -99,7 +99,7 @@ You need one price addon. The rest are optional.
 | `/sub` | Open or close the planner |
 | `/sub add <item> [qty]` | Plan a craft, by item link or ID |
 | `/sub next` | Craft the next step, for macros |
-| `/sub list` | Send the shopping list to Auctionator |
+| `/sub list` | Send the shopping list to Auctionator or Forever Profiteer |
 | `/sub quote` | Live-quote the shopping list, with the AH open |
 | `/sub grab` | Move planned materials out of the bank, with the bank open |
 | `/sub read` | Open and read the professions Subassembly hasn't seen yet |
@@ -118,7 +118,7 @@ for `Subassembly.API.v1`. See the [API reference](https://github.com/42ndDesign/
 - One press per batch. Forever only lets addons craft from a key press or click, so Subassembly
   can't chain batches. Press Craft Next once per batch, and the card says when the next one is
   ready.
-- Subassembly never buys at the Auction House for you. Auctionator searches, you click Buy.
+- Subassembly never buys at the Auction House for you. Auctionator or Forever Profiteer searches, you click Buy.
 - It only plans recipes your characters know.
 - There's no price history or forecasting. Plans use the lowest listings from your last scan.
 

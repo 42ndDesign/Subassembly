@@ -50,6 +50,15 @@ function W.Panel(parent, bg, border)
   return f
 end
 
+-- A menu that opens over the window. Its layer is fixed: the client passes a window's layer to its
+-- children when it changes (ns.Dock does that), and the window's text would show through the menu.
+function W.Menu(parent)
+  local f = W.Panel(parent, { 0.05, 0.045, 0.035, 0.98 }, W.COLOR.trim)
+  f:SetFrameStrata("DIALOG")
+  f:SetFixedFrameStrata(true)
+  return f
+end
+
 -- primary: the one red, gold-trimmed action. quiet: secondary. chipOn/chipOff: Make/Buy state.
 -- tabOn/tabOff: view tabs. plain: no frame (text links).
 local STYLES = {

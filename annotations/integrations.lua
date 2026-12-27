@@ -161,3 +161,113 @@ function ForeverCoreGlobal.CharacterKey() end
 
 ---@type ForeverCoreGlobal?
 ForeverCore = nil
+
+-- Forever Profiteer ---------------------------------------------------------------------------
+-- Internals, not public API: the add-on's own namespace, which it leaves global for debugging.
+-- Checked against Forever Profiteer 0.9.1 (Pricing/Market.lua, UI/BuyList.lua,
+-- Scanning/AuctionScan.lua, Core/Init.lua). Only Profiteer.lua calls these, after checking each.
+
+---@class ForeverProfiteerMarket
+local ForeverProfiteerMarket = {}
+
+--- The newest price known, or nil. neutral: the Blackwater AH instead of the faction's.
+---@param itemID number
+---@param neutral boolean?
+---@return number? copper
+---@return number? quantity 0 when a newer scan found none listed
+---@return number? ageSeconds
+---@return string? source
+function ForeverProfiteerMarket.Current(itemID, neutral) end
+
+---@class ForeverProfiteerItem
+---@field id number?
+---@field vendor number? bought at a merchant for this much, not at the AH
+
+---@class ForeverProfiteerList
+---@field name string
+---@field items ForeverProfiteerItem[]
+
+---@class ForeverProfiteerBuyList
+local ForeverProfiteerBuyList = {}
+
+---@return ForeverProfiteerList[]
+function ForeverProfiteerBuyList:Lists() end
+
+---@return ForeverProfiteerList
+function ForeverProfiteerBuyList:Current() end
+
+---@param index number
+function ForeverProfiteerBuyList:Select(index) end
+
+--- Makes a list and selects it.
+---@param name string
+function ForeverProfiteerBuyList:NewList(name) end
+
+--- Empties the selected list.
+function ForeverProfiteerBuyList:Clear() end
+
+--- Adds to the selected list, on top of the quantity it already has.
+---@param itemID number
+---@param quantity number
+---@param maxPrice number?
+---@param quiet boolean?
+function ForeverProfiteerBuyList:Add(itemID, quantity, maxPrice, quiet) end
+
+--- How many still to buy.
+---@param item ForeverProfiteerItem
+---@return number
+function ForeverProfiteerBuyList:Need(item) end
+
+--- Searches the selected list in its own window; only says so in chat when the AH isn't open.
+function ForeverProfiteerBuyList:SearchAll() end
+
+-- UI/AHSearch.lua
+---@class ForeverProfiteerSearch
+---@field listIds number[]? the items of a list search, until something else is searched
+---@field queryLabel string? the list's name in quotes, for a list search
+local ForeverProfiteerSearch = {}
+
+--- What the cheapest `quantity` listed cost and how many that found, or nil with none loaded.
+---@param itemID number
+---@param quantity number
+---@return number? copper
+---@return number? found
+function ForeverProfiteerSearch.CommodityCost(itemID, quantity) end
+
+--- Cuts a quantity to the player's buy limits (gold, bag space).
+---@param itemID number
+---@param quantity number
+---@param tiers { each: number, qty: number }[]
+---@return number
+function ForeverProfiteerSearch.LimitQty(itemID, quantity, tiers) end
+
+-- UI/MainWindow.lua
+---@class ForeverProfiteerMainWindow
+local ForeverProfiteerMainWindow = {}
+
+--- Builds its window the first time it's opened.
+function ForeverProfiteerMainWindow:Create() end
+
+--- Sizes a panel to its note; the Buy panel's last step each time it's drawn.
+---@param panel Frame
+function ForeverProfiteerMainWindow.FitNote(panel, note, top, least) end
+
+---@type Frame?
+ForeverProfiteerFrame = nil
+
+---@class ForeverProfiteerGlobal
+---@field AHSearch ForeverProfiteerSearch
+---@field MainWindow ForeverProfiteerMainWindow
+---@field db table? its saved variables, once loaded
+---@field Market ForeverProfiteerMarket
+---@field BuyList ForeverProfiteerBuyList
+---@field Scan { open: boolean? }
+local ForeverProfiteerGlobal = {}
+
+--- Listens to one of its messages; "SCAN_DONE" fires when its AH scan ends.
+---@param message string
+---@param callback fun(message: string, ...)
+function ForeverProfiteerGlobal:On(message, callback) end
+
+---@type ForeverProfiteerGlobal?
+ForeverProfiteer = nil
