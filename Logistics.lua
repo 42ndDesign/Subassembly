@@ -4,6 +4,7 @@ local _, ns = ...
 
 local CALLER = "Subassembly"
 local LIST_NAME = "Subassembly"
+ns.SHOPPING_LIST_NAME = LIST_NAME -- Profiteer.lua knows our list there by it, after a reload too
 
 local PickupContainerItem = C_Container and C_Container.PickupContainerItem or PickupContainerItem
 local SplitContainerItem = C_Container and C_Container.SplitContainerItem or SplitContainerItem

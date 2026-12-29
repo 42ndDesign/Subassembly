@@ -48,8 +48,6 @@ end)
 -- ---------------------------------------------------------------------------------------------
 -- Shopping list
 -- ---------------------------------------------------------------------------------------------
-local sentName -- what our list there is called, once it's been sent
-
 local function buyList()
   return module("BuyList", "Lists", "Current", "Select", "NewList", "Clear", "Add")
 end
@@ -70,7 +68,7 @@ function ns.SendProfiteerList(name, rows)
     lists:Clear()
     for _, row in ipairs(rows) do lists:Add(row.itemID, row.qty, nil, true) end -- true: no chat line each
   end)
-  if ok then sentName = name return true end
+  if ok then return true end
   return false, tostring(err)
 end
 
@@ -91,11 +89,13 @@ local panel        -- its Buy panel, once seen
 local filledFor    -- the row (a price tier) the box was last filled in for
 local filledWith   -- and the number put there; nil when it was left alone
 
--- How many of an item our list still needs, when that list is what was searched; or nil.
+-- How many of an item our list still needs, when that list is what was searched; or nil. Known by
+-- its name, not by having sent it this session: it stays in Profiteer's saved data across a reload.
 local function needed(itemID)
   local lists, search = module("BuyList", "Current", "Need"), module("AHSearch")
-  if not (sentName and lists and search and search.listIds) then return nil end
-  if search.queryLabel ~= '"' .. sentName .. '"' or lists:Current().name ~= sentName then return nil end
+  local name = ns.SHOPPING_LIST_NAME
+  if not (name and lists and search and search.listIds) then return nil end
+  if search.queryLabel ~= '"' .. name .. '"' or lists:Current().name ~= name then return nil end
   for _, e in ipairs(lists:Current().items) do
     if e.id == itemID and not e.vendor then return (lists:Need(e)) end
   end
