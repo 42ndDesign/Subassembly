@@ -842,6 +842,17 @@ L("function() NS.SetKeepOnAlt(BANKER, 818, false); FlushTimers() end")()
 check("Mail: back to mailing it", L("NS.model.alloc.mail[BANKER] ~= nil") and not L("NS.model.alloc.buy[818]") and L("NS.char.plans[1].keepOnAlt") is None)
 L("function() NS.SetKeepOnAlt(BANKER, 818, true); FlushTimers(); NS.char.plans = {}; NS.AddPlan(7506, 1); NS.Recalc() end")()
 check("one-off: a new plan mails it again", L("NS.model.alloc.mail[BANKER] ~= nil") and not L("NS.model.alloc.buy[818]"))
+# An item on a list is stock to keep: an alt's copies, up to its target, aren't mailed as parts.
+L("function() KEEP = NS.CreateList('Keep'); NS.SetListTarget(KEEP.id, 818, 5); FlushTimers() end")()
+check("on a list: the Banker's 5 kept, bought instead", L("NS.model.alloc.buy[818] ~= nil") and not L("NS.model.alloc.mail[BANKER]"))
+L("function() KEEPROWS = NS.ListRows(KEEP) end")()
+check("and they count for its target, none used as parts", (L("KEEPROWS[1].used") or 0) == 0 and L("KEEPROWS[1].short") == 0,
+      (L("KEEPROWS[1].used"), L("KEEPROWS[1].short")))
+L("function() NS.SetListTarget(KEEP.id, 818, 4); FlushTimers() end")()
+check("more than the target: the rest is mailed", (L("NS.model.alloc.mail[BANKER] and NS.model.alloc.mail[BANKER][ME][818]") or 0) == 1
+      and not L("NS.model.alloc.buy[818]"))
+L("function() NS.DeleteList(KEEP.id); FlushTimers() end")()
+check("off the list: mailed again", L("NS.model.alloc.mail[BANKER] ~= nil") and not L("NS.model.alloc.buy[818]"))
 L("""function()
   NS.AltCounts, BAGS[0] = SAVEDALTS, SAVEDBAGS
   NS.settings.useAltInventory = false; NS.char.plans = {}; NS.SelectTab('Tree'); NS.Recalc()

@@ -231,6 +231,11 @@ check("Profiteer's buy limits hold", buying("LIMIT = 3;")("BOX:GetText()") == "3
 check("a search of your own is left alone", buying("ForeverProfiteer.AHSearch.listIds = nil;")("BOX:GetText()") == "1")
 check("another list is left alone", buying("ForeverProfiteer.BuyList:Select(1); ForeverProfiteer.BuyList:Add(2840, 9, nil, true);")("BOX:GetText()") == "1")
 check("no error when its insides change", buying("ForeverProfiteer.AHSearch.CommodityCost = nil;")("BOX:GetText()") == "1")
+# Sent, then /reload or a restart: the list is in Profiteer's saved data and searched from there.
+L = session("ForeverProfiteer.BuyList:NewList('Subassembly'); ForeverProfiteer.BuyList:Add(2840, 12, nil, true)")
+L(PANEL.replace("NS.ExportShoppingList()", ""))()
+L("function() PICK(2840, 'a') end")()
+check("a list sent before a reload still fills it", L("BOX:GetText()") == "12", L("BOX:GetText()"))
 
 print("When a Profiteer update changes its insides")
 L = session("ForeverProfiteer.BuyList.Select = function() end")

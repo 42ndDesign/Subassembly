@@ -965,7 +965,8 @@ function ns.BuildListsPage(page, width)
   W.Tip(full, "Plan full amounts", "Plan every item at its target, in whole crafts, whatever you have. "
     .. "A plan you already have for an item is raised to cover it, never lowered.")
   W.Tip(restock, "Restock", "Plan what's short of each target: target minus bags, bank, mail, alts and your auctions, "
-    .. "in whole crafts. Cooking counts on your Master Chef extras. A plan you already have is raised to cover it, never lowered.")
+    .. "in whole crafts. Cooking counts on your Master Chef extras. A plan you already have is raised to cover it, never lowered. "
+    .. "What your alts hold of a list's items, up to the target, stays there: it's never mailed over as parts for other crafts.")
 
   function page:Refresh()
     local l = ns.SelectedList()

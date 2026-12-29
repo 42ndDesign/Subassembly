@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.12.2
+
+- **Restock no longer plans list items your alts already hold.** Take a list that has both a part and something made from it, such as Ultrasafe Transporters and EZ-Thro Field Transporters. Planning the EZ-Thros would mail the Ultrasafes from your bank alt to craft with, so Restock counted them as used and planned the same number of Ultrasafes again. Now your alts keep their copies of anything on a list, up to its target, and those count toward the target. The crafts make fresh parts instead. Copies above the target are still mailed over as parts, and your current character's bags and bank are used as before.
+- **Profiteer's Buy box fills in after a reload too.** Starting the box at the quantity you need only worked in the session you sent the shopping list. After a `/reload` or a restart, searching the "Subassembly" list in Profiteer left the box at 1.
+
 ## v0.12.1
 
 - **No more taint errors from ping markers.** v0.11.7 stopped Subassembly measuring nameplates when a profession window opened, but it still measured the marker the game puts on a ping ("PingPin … Can't measure restricted regions"). To place its title bar button it now looks only at the profession window's own buttons, where TradeSkillMaster puts its button, and never at anything else on the screen.

@@ -63,6 +63,7 @@ local function allocatePlans(ctx, plans, inScope)
 
   local pool = ns.BuildPool(wanted)
   local keptOnAlt = ns.DropKeptOnAlts(pool)
+  ns.KeepListStockOnAlts(pool)
   -- What you own anywhere: a part whose materials you hold goes on Make (Planner buildNode).
   -- Rebuild the trees now that holdings are known.
   ctx.held = function(id)
@@ -206,6 +207,26 @@ function ns.DropKeptOnAlts(pool)
   return out
 end
 
+-- An item on one of your lists is stock you mean to keep: your alts' copies of it, up to its
+-- target (the highest, on more than one list), leave the pool, so they're never mailed over as
+-- parts for other crafts. Restock then counts them toward that target. This character's own
+-- bags and bank still serve as parts.
+function ns.KeepListStockOnAlts(pool)
+  local targets = {}
+  for _, l in ipairs(ns.db.lists or {}) do
+    for _, it in ipairs(l.items or {}) do
+      if pool[it.itemID] then targets[it.itemID] = math.max(targets[it.itemID] or 0, it.target or 0) end
+    end
+  end
+  for id, keep in pairs(targets) do
+    for _, a in ipairs(pool[id].alts or {}) do
+      if keep <= 0 then break end
+      local n = math.min(keep, a.n or 0)
+      a.n, keep = (a.n or 0) - n, keep - n
+    end
+  end
+end
+
 -- on: for the current plans (the selected one, or all), buy itemID rather than mail it from
 -- `owner`. off: mail it again, for every plan.
 function ns.SetKeepOnAlt(owner, itemID, on)
@@ -248,7 +269,7 @@ function ns.Invalidate()
 end
 
 for _, ev in ipairs({ "SUB_PLAN_CHANGED", "SUB_INVENTORY_CHANGED", "SUB_RECIPES_CHANGED",
-  "SUB_QUOTE_UPDATED", "SUB_SETTINGS_CHANGED" }) do
+  "SUB_QUOTE_UPDATED", "SUB_SETTINGS_CHANGED", "SUB_LISTS_CHANGED" }) do -- lists: their stock is kept on alts
   ns.On(ev, ns.Invalidate)
 end
 
