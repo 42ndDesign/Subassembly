@@ -765,6 +765,8 @@ function ns.BuildListsPage(page, width)
     row.target:SetJustifyH("RIGHT")
     row.target:SetHeight(18)
     local left = placeColumns(row, row, 18)
+    -- narrower than its column (InputBoxTemplate's border reaches past the frame), so it keeps clear of Profit
+    row.target:SetWidth(34)
     row.name = W.Text(row)
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
     row.name:SetPoint("RIGHT", row, "RIGHT", left - 4, 0)
