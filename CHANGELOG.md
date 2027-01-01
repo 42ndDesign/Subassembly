@@ -2,7 +2,7 @@
 
 ## v0.13.0
 
-- **Lists show what each item earns.** A new Profit column gives each list item's profit per craft at today's prices, the same figure Opportunities shows for it, from the same prices. Items that lose money get an orange **!** before their name, so Restock no longer quietly plans crafts at a loss. Hover an item for its parts' cost, sale price, margin and gold per hour.
+- **Lists show what each item earns.** A new Profit column gives each list item's profit per craft at today's prices, the same figure Opportunities shows for it, from the same prices. Items that lose money get an orange **!** before their name, so you can see when Restock would plan crafts at a loss. Hover an item for its parts' cost, sale price, margin and gold per hour.
 - **See what Restock will earn before you press it.** Under the short / planned / stocked counts, the Lists summary says what the crafts Restock would add earn in total, and how many of those items lose money or have no price.
 - **Have includes your auctions.** The On AH column is gone: Have now counts bags, bank, mail, alts and your auctions together, as Restock always did. Hover an item to see each source, auctions included.
 
