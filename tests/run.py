@@ -483,6 +483,47 @@ check("one item loses money", lua.eval("LP.losing") == 1, lua.eval("LP.losing"))
 check("one item unpriced, left out", lua.eval("LP.unpriced") == 1, lua.eval("LP.unpriced"))
 check("nothing to restock: total 0, no crafts", lua.eval("LP0.total") == 0 and lua.eval("LP0.crafts") == 0)
 
+print("Lists: Restock minimum")
+lua.execute("""
+PM = NS.Planner.ParseMinimum
+function pm(text)
+  local m, err = PM(text)
+  if err then return "err" end
+  if not m then return "none" end
+  if m.margin then return "m" .. m.margin end
+  return "p" .. m.profit
+end
+BM = NS.Planner.BelowMinimum
+""")
+for text, want in [
+    ("", "none"), ("   ", "none"), (None, "none"),
+    ("5g", "p50000"), ("5", "p50000"), ("1g 50s", "p15000"), ("1g50s", "p15000"),
+    ("75s", "p7500"), ("30c", "p30"), ("2g 3s 4c", "p20304"), (" 5G ", "p50000"), ("1.5g", "p15000"),
+    ("0", "p0"), ("15%", "m0.15"), ("15 %", "m0.15"), ("0%", "m0.0"),
+    ("abc", "err"), ("5x", "err"), ("-5g", "err"), ("5g 5g", "err"), ("%", "err"), ("5%g", "err"),
+]:
+    got = lua.eval("pm")(text)
+    check(f"parse {text!r} -> {want}", got == want or (want == "m0.0" and got in ("m0", "m0.0")), got)
+lua.execute("""
+win = { profit = 30000, margin = 0.25 }   -- 3g a craft at 25%
+thin = { profit = 200, margin = 0.02 }    -- 2s at 2%
+lose = { profit = -500, margin = -0.1 }
+""")
+def bm(opp, mn):
+    return lua.eval(f"BM({opp}, {mn})")
+check("no minimum: nothing skipped, not even losers or unpriced", bm("lose", "nil") is None and bm("nil", "nil") is None)
+check("5g: 3g a craft is under", bm("win", "{ profit = 50000 }") == "profit")
+check("2g: 3g a craft passes", bm("win", "{ profit = 20000 }") is None)
+check("exactly the minimum passes", bm("win", "{ profit = 30000 }") is None)
+check("0: a loser is skipped", bm("lose", "{ profit = 0 }") == "profit")
+check("0: a thin winner passes", bm("thin", "{ profit = 0 }") is None)
+check("15%: 2% margin is under", bm("thin", "{ margin = 0.15 }") == "margin")
+check("15%: 25% passes", bm("win", "{ margin = 0.15 }") is None)
+check("a minimum set: unpriced is skipped", bm("nil", "{ profit = 0 }") == "unpriced" and bm("{}", "{ margin = 0.1 }") == "unpriced")
+check("free parts (no margin) pass a margin minimum", bm("{ profit = 100 }", "{ margin = 0.5 }") is None)
+lua.execute("LPS = NS.Planner.ListProfit({ { opp = byR[9269], unit = 1, line = { add = 3 } }, { opp = byR[9002], unit = 1, line = { add = 2 }, skip = 'profit' } })")
+check("a skipped item isn't in what Restock earns", lua.eval("LPS.crafts") == 3 and lua.eval("LPS.losing") == 0, (lua.eval("LPS.crafts"), lua.eval("LPS.losing")))
+
 print("Gather: taking materials in craft order while they fit")
 lua.execute(r"""
 STONE, ORE, BAR, PART, SPANNER, ALTCLOTH = 7912, 2776, 3577, 4400, 6219, 2592
