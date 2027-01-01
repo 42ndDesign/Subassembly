@@ -262,6 +262,18 @@ function ns.SetListTarget(listID, itemID, target, addedBy)
   end
 end
 
+-- A list's Restock minimum, as typed (see Planner.ParseMinimum). Empty clears it. Returns true,
+-- or nil and "bad" when the text can't be read (the list keeps its minimum).
+function ns.SetListMinimum(listID, text)
+  local l = ns.GetList(listID)
+  if not l then return end
+  local min, err = Planner.ParseMinimum(text)
+  if err then return nil, err end
+  local new = min and strtrim(text) or nil
+  if new ~= l.minimum then l.minimum = new; ns.Fire("SUB_LISTS_CHANGED") end
+  return true
+end
+
 -- A new item's starting target: one craft's worth (at least 1).
 function ns.DefaultTarget(itemID)
   return Planner.CraftUnit(ns.PlannerContext(), itemID)
@@ -372,7 +384,7 @@ local function plansAfter(rows)
     out[#out + 1], copies[p] = c, c
   end
   for _, row in ipairs(rows) do
-    local add = row.line and row.line.add or 0
+    local add = (not row.skip and row.line) and row.line.add or 0
     if add > 0 then
       local c = row.plan and copies[row.plan]
       if c then c.qty = c.qty + add else out[#out + 1] = { itemID = row.itemID, qty = add } end
@@ -386,6 +398,8 @@ end
 -- plans would take as parts once Restock has run, so an item that's a part of another list item
 -- isn't read as stocked while that item's crafts use it up. Restock's additions change what's
 -- used, so this runs until they settle (a few rounds at most).
+-- skip: why Restock leaves a short item out under the list's minimum (Planner.BelowMinimum), or
+-- nil; a skipped row keeps its line, to show what's short, but adds nothing. Full amounts skip none.
 local cache = {}
 function ns.ListRows(list, full)
   local rows = {}
@@ -395,7 +409,8 @@ function ns.ListRows(list, full)
     wanted[it.itemID] = true
     key[#key + 1] = it.itemID .. "=" .. it.target
   end
-  key = table.concat(key, ",") .. (full and "!" or "")
+  key = table.concat(key, ",") .. (full and "!" or "") .. "|" .. (list.minimum or "")
+  local min = not full and Planner.ParseMinimum(list.minimum) or nil
   local stock = ns.Stock(wanted)
   local ctx = ns.Prices()
   local recipes = {}
@@ -412,7 +427,9 @@ function ns.ListRows(list, full)
     for _, row in ipairs(rows) do
       local have = full and 0 or onHand(row.stock, used[row.itemID])
       row.used = not full and used[row.itemID] or nil
-      if row.recipe then row.line = Planner.RestockLine(row.target, have, row.unit, row.expected, row.plan)
+      if row.recipe then
+        row.line = Planner.RestockLine(row.target, have, row.unit, row.expected, row.plan)
+        row.skip = row.line.add > 0 and Planner.BelowMinimum(row.opp, min) or nil
       else row.short = math.max(0, row.target - have) end
     end
   end
@@ -436,11 +453,11 @@ function ns.ListRows(list, full)
 end
 
 -- Plans the list: full = every item at its target, else only what's short of it. Existing plans
--- are raised to cover it, never lowered. Returns a summary { new=, raised=, covered=, stocked=,
--- noRecipe= }.
+-- are raised to cover it, never lowered; Restock leaves out what's under the list's minimum.
+-- Returns a summary { new=, raised=, covered=, stocked=, noRecipe=, under=, unpriced= }.
 function ns.PlanList(listID, full)
   local list = ns.GetList(listID)
-  local sum = { new = 0, raised = 0, covered = 0, stocked = 0, noRecipe = 0 }
+  local sum = { new = 0, raised = 0, covered = 0, stocked = 0, noRecipe = 0, under = 0, unpriced = 0 }
   if not list then return sum end
   for _, row in ipairs(ns.ListRows(list, full)) do
     local line = row.line
@@ -448,6 +465,8 @@ function ns.PlanList(listID, full)
       if (row.short or 0) > 0 then sum.noRecipe = sum.noRecipe + 1 else sum.stocked = sum.stocked + 1 end
     elseif line.short <= 0 then sum.stocked = sum.stocked + 1
     elseif line.add <= 0 then sum.covered = sum.covered + 1
+    elseif row.skip == "unpriced" then sum.unpriced = sum.unpriced + 1
+    elseif row.skip then sum.under = sum.under + 1
     elseif row.plan then
       row.plan.qty = row.plan.qty + line.add
       sum.raised = sum.raised + 1
@@ -464,6 +483,8 @@ function ns.PlanList(listID, full)
   add(sum.covered, "already planned", "already planned")
   if not full then add(sum.stocked, "stocked", "stocked") end
   add(sum.noRecipe, "with no recipe you know", "with no recipe you know")
+  add(sum.under, "skipped under " .. (list.minimum or ""), "skipped under " .. (list.minimum or ""))
+  add(sum.unpriced, "skipped with no price", "skipped with no price")
   ns.Print(("%s \"%s\": %s."):format(full and "Planned" or "Restocked", list.name,
     #parts > 0 and table.concat(parts, ", ") or "nothing to do"))
   return sum

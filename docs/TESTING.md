@@ -106,6 +106,17 @@ Report back which of the bold questions failed.
 - [ ] Hover an item: Parts at market price, Sells for, Profit per craft, Margin and Craft time · g/hr, the same as the Opportunities tooltip. Where making the parts earns more, "Making the parts too" appears as well.
 - [ ] With something short, the summary's second line says **Restock earns +N**, which is the profit per craft times the crafts Restock adds. With a losing item short: "(1 loses money)" in orange. When nothing is short, there's no second line. Both lines fit between **Plan full amounts** and **Restock**.
 
+## Restock minimum (SUB-5)
+
+- [ ] A **Min** box sits left of **Restock**, with "Min" in grey while it's empty. Its tooltip explains 5g / 75s / 15% / 0. The summary beside it still fits, wrapping if it must.
+- [ ] Type `5g` and press Enter: short items earning under 5g a craft show a grey **skipped** in To make; their tooltip says "Restock skips it: … a craft is under the minimum (5g)". The summary counts "N skipped", and **Restock earns** leaves them out.
+- [ ] Press **Restock**: skipped items get no plan, and chat ends "N skipped under 5g". Restock again: still skipped, nothing new.
+- [ ] `15%`: items under a 15% margin are skipped and their tooltip gives the margin. `0`: only items that lose money are skipped.
+- [ ] Type `abc`: chat says it can't read it, and the box goes back to the last minimum.
+- [ ] Switch to another list: its own minimum shows (empty if it has none). `/reload`: each list keeps its minimum.
+- [ ] **Plan full amounts** plans everything, skipped items included.
+- [ ] Clear the box: nothing is skipped.
+
 ## Title bar button (v0.11.2)
 
 - [ ] Open a profession without TSM: the Subassembly button is where it was, just left of Blizzard's buttons.

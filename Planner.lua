@@ -715,15 +715,16 @@ function Planner.OpportunitiesByRecipe(ctx, recipes)
   return out
 end
 
--- What Restock would earn on a list. rows: { opp=, unit=, line= } as ListRows gives them (opp:
--- the item's Opportunities row, unit: items per craft, line.add: items Restock adds). Returns
+-- What Restock would earn on a list. rows: { opp=, unit=, line=, skip= } as ListRows gives them
+-- (opp: the item's Opportunities row, unit: items per craft, line.add: items Restock adds, skip:
+-- set when Restock leaves the item out). Returns
 -- { total=, crafts=, losing=, unpriced= }: the final craft's profit (as Opportunities counts it)
 -- times the crafts added, how many crafts that is, and how many of those items lose money or
 -- have no price (left out of the total).
 function Planner.ListProfit(rows)
   local sum = { total = 0, crafts = 0, losing = 0, unpriced = 0 }
   for _, row in ipairs(rows) do
-    local add = row.line and row.line.add or 0
+    local add = (not row.skip and row.line) and row.line.add or 0
     if add > 0 then
       local profit = row.opp and row.opp.profit
       if profit then
@@ -737,6 +738,39 @@ function Planner.ListProfit(rows)
     end
   end
   return sum
+end
+
+-- A list's Restock minimum, as typed: "5g", "1g 50s", "75s", "30c" or a plain "5" (gold) is a
+-- profit per craft in copper; "15%" a margin. "0" skips only what loses money. Returns
+-- { profit= } or { margin= }; nil when empty (no minimum); nil, "bad" when it can't be read.
+function Planner.ParseMinimum(text)
+  if type(text) ~= "string" then return nil end
+  local t = (text:lower():gsub("^%s+", ""):gsub("%s+$", ""))
+  if t == "" then return nil end
+  local pct = t:match("^(%d+%.?%d*)%s*%%$")
+  if pct then return { margin = tonumber(pct) / 100 } end
+  local total, seen, rest = 0, {}, t
+  while rest ~= "" do
+    local num, unit, after = rest:match("^(%d+%.?%d*)%s*([gsc]?)%s*(.*)$")
+    if not num then return nil, "bad" end
+    if unit == "" then unit = "g" end
+    if seen[unit] then return nil, "bad" end
+    seen[unit] = true
+    total = total + tonumber(num) * (unit == "g" and 10000 or unit == "s" and 100 or 1)
+    rest = after
+  end
+  return { profit = floor(total + 0.5) }
+end
+
+-- Why Restock skips an item under a list's minimum (min as ParseMinimum gives it), or nil when
+-- it's planned: "unpriced" (no profit to judge), "profit" or "margin" (under the minimum).
+-- opp: the item's Opportunities row. Without a minimum nothing is skipped.
+function Planner.BelowMinimum(opp, min)
+  if not min then return nil end
+  if not (opp and opp.profit) then return "unpriced" end
+  if min.profit and opp.profit < min.profit then return "profit" end
+  if min.margin and opp.margin and opp.margin < min.margin then return "margin" end
+  return nil
 end
 
 -- ---------------------------------------------------------------------------------------------

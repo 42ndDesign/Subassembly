@@ -800,6 +800,7 @@ function ns.BuildListsPage(page, width)
       make = (r.short or 0) > 0 and "|cffff8040no recipe|r" or "|cff9d968astocked|r"
     elseif line.short <= 0 then make = "|cff9d968astocked|r"
     elseif line.add <= 0 then make = "|cff88bbffplanned|r"
+    elseif r.skip then make = "|cff9d968askipped|r"
     else make = "|cffffd100" .. line.short .. "|r" end
     row.make:SetText(make)
     row.remove:SetScript("OnClick", function()
@@ -828,6 +829,14 @@ function ns.BuildListsPage(page, width)
         end
       elseif not line and (r.short or 0) > 0 then
         lines[#lines + 1] = "None of your characters knows a recipe for it, so Restock skips it."
+      end
+      if r.skip then
+        local l, why = ns.SelectedList()
+        local minText = l and l.minimum or "?"
+        if r.skip == "unpriced" then why = "it has no price, so it can't be checked against the minimum (" .. minText .. ")"
+        elseif r.skip == "margin" then why = ("its %d%% margin is under the minimum (%s)"):format(math.floor(opp.margin * 100 + 0.5), minText)
+        else why = ns.Money(opp.profit, true) .. " a craft is under the minimum (" .. minText .. ")" end
+        lines[#lines + 1] = "|cffff8040Restock skips it: " .. why .. ".|r"
       end
       if opp and opp.profit then
         -- the figures Opportunities shows for the same recipe
@@ -978,9 +987,42 @@ function ns.BuildListsPage(page, width)
   full:SetPoint("BOTTOMLEFT", 0, 0)
   local restock = W.FlatButton(page, "Restock", 92, 24, "quiet")
   restock:SetPoint("BOTTOMRIGHT", 0, 0)
+  -- Restock's minimum for this list: a profit per craft ("5g") or a margin ("15%")
+  local minBox = W.EditBox(page, 50)
+  minBox:SetHeight(20)
+  minBox:SetJustifyH("RIGHT")
+  minBox:SetPoint("RIGHT", restock, "LEFT", -8, 0)
+  local minHint = W.Text(minBox, "GameFontDisableSmall", "RIGHT")
+  minHint:SetPoint("RIGHT", -2, 0)
+  minHint:SetText("Min")
+  local function showMinimum()
+    local l = ns.SelectedList()
+    if not minBox:HasFocus() then minBox:SetText(l and l.minimum or "") end
+    minHint:SetShown(minBox:GetText() == "")
+    minBox:SetEnabled(l ~= nil)
+  end
+  minBox:SetScript("OnTextChanged", function(self) minHint:SetShown(self:GetText() == "") end)
+  minBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  minBox:SetScript("OnEscapePressed", function(self)
+    local l = ns.SelectedList()
+    self:SetText(l and l.minimum or "")
+    self:ClearFocus()
+  end)
+  minBox:SetScript("OnEditFocusLost", function(self)
+    local l = ns.SelectedList()
+    if not l then return end
+    if not ns.SetListMinimum(l.id, self:GetText()) then
+      ns.Print(("can't read \"%s\" as a minimum: type a profit per craft like 5g or 50s, or a margin like 15%%."):format(self:GetText()))
+    end
+    self:SetText(l.minimum or "")
+  end)
+  W.Tip(minBox, "Restock minimum", "Restock skips items that earn less than this per craft, and lists them as skipped. "
+    .. "Type a profit per craft (5g, 1g 50s, 75s) or a margin (15%). 0 skips only what loses money; empty plans everything. "
+    .. "Saved with this list. Plan full amounts ignores it.")
   local summary = W.Text(page, "GameFontHighlightSmall", "CENTER")
+  summary:SetWordWrap(true)
   summary:SetPoint("LEFT", full, "RIGHT", 6, 0)
-  summary:SetPoint("RIGHT", restock, "LEFT", -6, 0)
+  summary:SetPoint("RIGHT", minBox, "LEFT", -10, 0)
   full:SetScript("OnClick", function() local l = ns.SelectedList(); if l then ns.PlanList(l.id, true) end end)
   restock:SetScript("OnClick", function() local l = ns.SelectedList(); if l then ns.PlanList(l.id, false) end end)
   W.Tip(full, "Plan full amounts", "Plan every item at its target, in whole crafts, whatever you have. "
@@ -988,14 +1030,16 @@ function ns.BuildListsPage(page, width)
   W.Tip(restock, "Restock", "Plan what's short of each target: target minus bags, bank, mail, alts and your auctions, "
     .. "in whole crafts. Cooking counts on your Master Chef extras. A plan you already have is raised to cover it, never lowered. "
     .. "What your alts hold of a list's items, up to the target, stays there: it's never mailed over as parts for other crafts. "
-    .. "Profit is the final craft at today's prices, the same as Opportunities.")
+    .. "Profit is the final craft at today's prices, the same as Opportunities. "
+    .. "With a minimum set (the box to the left), items that earn less are skipped.")
 
   function page:Refresh()
     local l = ns.SelectedList()
     local rows = ns.ListRows(l)
-    local short, stocked, planned = 0, 0, 0
+    local short, stocked, planned, skipped = 0, 0, 0, 0
     for _, r in ipairs(rows) do
-      if r.line and r.line.short > 0 and r.line.add > 0 then short = short + 1
+      if r.skip then skipped = skipped + 1
+      elseif r.line and r.line.short > 0 and r.line.add > 0 then short = short + 1
       elseif r.line and r.line.short > 0 then planned = planned + 1
       elseif (r.line and r.line.short <= 0) or (not r.line and (r.short or 0) <= 0) then stocked = stocked + 1 end
     end
@@ -1023,6 +1067,7 @@ function ns.BuildListsPage(page, width)
     local parts = {}
     if short > 0 then parts[#parts + 1] = short .. " short" end
     if planned > 0 then parts[#parts + 1] = planned .. " planned" end
+    if skipped > 0 then parts[#parts + 1] = "|cff9d968a" .. skipped .. " skipped|r" end
     if stocked > 0 then parts[#parts + 1] = stocked .. " stocked" end
     local text = table.concat(parts, ", ")
     local earn = ns.Planner.ListProfit(rows)
@@ -1036,6 +1081,7 @@ function ns.BuildListsPage(page, width)
     summary:SetText(l and (#rows == 0 and "|cff9d968aEmpty list|r" or text) or "")
     full:SetEnabled(l ~= nil and #rows > 0)
     restock:SetEnabled(short > 0)
+    showMinimum()
     if menu:IsShown() then menu:Refresh() end
   end
 end
