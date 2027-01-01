@@ -965,6 +965,17 @@ L("function() FULLROWS = NS.ListRows(LIST, true) end")()
 check("full amounts count nothing used", L("FULLROWS[1].used == nil") and L("FULLROWS[1].line.short") == 30)
 check("unknown recipe has no line", L("ROWS[3].line == nil and ROWS[3].short == 5"))
 L("""function()
+  OPPS = {}
+  for _, r in ipairs(NS.Planner.Opportunities(NS.Prices(), NS.KnownRecipes())) do OPPS[r.itemID] = r end
+end""")()
+for i, item in ((1, 2841), (2, 7506)):
+    check(f"list row {i} profit matches Opportunities", L(f"ROWS[{i}].opp ~= nil and ROWS[{i}].opp.profit == OPPS[{item}].profit"
+      f" and ROWS[{i}].opp.margin == OPPS[{item}].margin and ROWS[{i}].opp.rate == OPPS[{item}].rate"),
+      (L(f"ROWS[{i}].opp and ROWS[{i}].opp.profit"), L(f"OPPS[{item}] and OPPS[{item}].profit")))
+check("list rows are priced", L("ROWS[1].opp.profit ~= nil and ROWS[2].opp.profit ~= nil"), (L("ROWS[1].opp.profit"), L("ROWS[2].opp.profit")))
+check("unknown recipe has no profit", L("ROWS[3].opp == nil"))
+check("list profit counts Restock's crafts", L("NS.Planner.ListProfit(ROWS).crafts") >= 13, L("NS.Planner.ListProfit(ROWS).crafts"))
+L("""function()
   NS.AddPlan(7506, 1); FlushTimers()
   SUM = NS.PlanList(LIST.id, false); FlushTimers()
 end""")()

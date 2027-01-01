@@ -398,11 +398,16 @@ function ns.ListRows(list, full)
   key = table.concat(key, ",") .. (full and "!" or "")
   local stock = ns.Stock(wanted)
   local ctx = ns.Prices()
+  local recipes = {}
   for _, it in ipairs(list.items) do
     local unit, expected, r = craftOf(it.itemID, ctx)
     rows[#rows + 1] = { itemID = it.itemID, target = it.target, addedBy = it.addedBy, stock = stock[it.itemID],
       recipe = r, unit = unit, expected = expected, plan = planFor(it.itemID) }
+    if r then recipes[r.recipeID] = r.recipe end
   end
+  -- what one craft earns, as Opportunities counts it, from the same price snapshot
+  local opps = Planner.OpportunitiesByRecipe(ctx, recipes)
+  for _, row in ipairs(rows) do row.opp = row.recipe and opps[row.recipe.recipeID] or nil end
   local function lines(used)
     for _, row in ipairs(rows) do
       local have = full and 0 or onHand(row.stock, used[row.itemID])

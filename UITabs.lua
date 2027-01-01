@@ -721,8 +721,8 @@ function ns.BuildListsPage(page, width)
   counted:SetPoint("TOPLEFT", 4, -30)
   counted:SetWidth(width - 8)
 
-  -- columns, right to left: remove, to make, on AH, have, target
-  local COLS = { { "make", 54 }, { "ah", 44 }, { "have", 44 }, { "target", 50 } }
+  -- columns, right to left: remove, to make, on AH, have, target, profit per craft
+  local COLS = { { "make", 54 }, { "ah", 44 }, { "have", 44 }, { "target", 50 }, { "profit", 62 } }
   local function placeColumns(parent, cells, removeW)
     local x = -removeW - 2
     for _, c in ipairs(COLS) do
@@ -738,6 +738,7 @@ function ns.BuildListsPage(page, width)
   local hcells = {}
   for _, c in ipairs(COLS) do hcells[c[1]] = W.Text(header, "GameFontNormalSmall", "RIGHT") end
   hcells.make:SetText("To make"); hcells.ah:SetText("On AH"); hcells.have:SetText("Have"); hcells.target:SetText("Target")
+  hcells.profit:SetText("Profit")
   local hname = W.Text(header, "GameFontNormalSmall")
   hname:SetPoint("LEFT", 4, 0)
   hname:SetText("Item")
@@ -759,6 +760,7 @@ function ns.BuildListsPage(page, width)
     row.make = W.Text(row, nil, "RIGHT")
     row.ah = W.Text(row, nil, "RIGHT")
     row.have = W.Text(row, nil, "RIGHT")
+    row.profit = W.Text(row, nil, "RIGHT")
     row.target = W.EditBox(row, 40, true)
     row.target:SetJustifyH("RIGHT")
     row.target:SetHeight(18)
@@ -784,7 +786,10 @@ function ns.BuildListsPage(page, width)
   end, function(row, r)
     row.item = r
     row.icon:SetTexture(ns.ItemIcon(r.itemID))
-    row.name:SetText(ns.ItemName(r.itemID))
+    local opp = r.opp
+    local loses = opp and opp.profit and opp.profit < 0
+    row.name:SetText((loses and "|cffff8040!|r " or "") .. ns.ItemName(r.itemID))
+    row.profit:SetText(opp and opp.profit and ns.SignedMoney(opp.profit) or "")
     if not row.target:HasFocus() then row.target:SetText(r.target) end
     local s = r.stock
     row.have:SetText(s.have)
@@ -823,6 +828,22 @@ function ns.BuildListsPage(page, width)
         end
       elseif not line and (r.short or 0) > 0 then
         lines[#lines + 1] = "None of your characters knows a recipe for it, so Restock skips it."
+      end
+      if opp and opp.profit then
+        -- the figures Opportunities shows for the same recipe
+        lines[#lines + 1] = { "Parts at market price", ns.Money(opp.cost) }
+        lines[#lines + 1] = { "Sells for", ns.Money(opp.sell) }
+        lines[#lines + 1] = { "Profit per craft", ns.SignedMoney(opp.profit) }
+        if opp.margin then lines[#lines + 1] = { "Margin", math.floor(opp.margin * 100 + 0.5) .. "%" } end
+        lines[#lines + 1] = { "Craft time", ns.Duration(opp.time, true) .. " · " .. ns.GoldPerHour(opp.rate) }
+        if opp.chainProfit and opp.chainProfit ~= opp.profit then
+          lines[#lines + 1] = { "Making the parts too", ns.SignedMoney(opp.chainProfit) }
+        end
+        if loses then
+          lines[#lines + 1] = "|cffff8040One craft loses money at today's prices.|r"
+        end
+      elseif r.recipe then
+        lines[#lines + 1] = "|cff9d968aNo price for it or one of its parts, so its profit is unknown.|r"
       end
       if r.addedBy then lines[#lines + 1] = "Added by " .. r.addedBy end
       W.ItemTooltip(self, r.itemID, lines)
@@ -966,7 +987,8 @@ function ns.BuildListsPage(page, width)
     .. "A plan you already have for an item is raised to cover it, never lowered.")
   W.Tip(restock, "Restock", "Plan what's short of each target: target minus bags, bank, mail, alts and your auctions, "
     .. "in whole crafts. Cooking counts on your Master Chef extras. A plan you already have is raised to cover it, never lowered. "
-    .. "What your alts hold of a list's items, up to the target, stays there: it's never mailed over as parts for other crafts.")
+    .. "What your alts hold of a list's items, up to the target, stays there: it's never mailed over as parts for other crafts. "
+    .. "Profit is the final craft at today's prices, the same as Opportunities.")
 
   function page:Refresh()
     local l = ns.SelectedList()
@@ -1002,7 +1024,16 @@ function ns.BuildListsPage(page, width)
     if short > 0 then parts[#parts + 1] = short .. " short" end
     if planned > 0 then parts[#parts + 1] = planned .. " planned" end
     if stocked > 0 then parts[#parts + 1] = stocked .. " stocked" end
-    summary:SetText(l and (#rows == 0 and "|cff9d968aEmpty list|r" or table.concat(parts, ", ")) or "")
+    local text = table.concat(parts, ", ")
+    local earn = ns.Planner.ListProfit(rows)
+    if earn.crafts > 0 or earn.unpriced > 0 then
+      local notes = {}
+      if earn.losing > 0 then notes[#notes + 1] = ("|cffff8040%d lose%s money|r"):format(earn.losing, earn.losing == 1 and "s" or "") end
+      if earn.unpriced > 0 then notes[#notes + 1] = ("|cff9d968a%d unpriced|r"):format(earn.unpriced) end
+      text = text .. "\nRestock earns " .. ns.SignedMoney(earn.total)
+        .. (#notes > 0 and (" (" .. table.concat(notes, ", ") .. ")") or "")
+    end
+    summary:SetText(l and (#rows == 0 and "|cff9d968aEmpty list|r" or text) or "")
     full:SetEnabled(l ~= nil and #rows > 0)
     restock:SetEnabled(short > 0)
     if menu:IsShown() then menu:Refresh() end

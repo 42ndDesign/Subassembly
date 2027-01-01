@@ -98,6 +98,14 @@ Report back which of the bold questions failed.
 - [ ] Make a list with an item and one of its parts (EZ-Thro Gadge Transporter and Gadge Transporter), with some of the parts in your bags and a target for each. Restock: the parts are planned too, not shown as stocked, and their tooltip shows "Parts for your plans (not counted)".
 - [ ] Craft the plans: you end with both items at their targets. Restock again: nothing new is planned.
 
+## Profit in Lists (SUB-4)
+
+- [ ] Lists has a **Profit** column between the item name and Target: each item's profit per craft, green or red, blank when it can't be priced. Long item names are cut off before the column, not over it.
+- [ ] An item's Profit matches its **Profit** on Opportunities (untick **Hide planned** there if it's planned), at the same moment.
+- [ ] An item that loses money has an orange **!** before its name and a red profit. Its tooltip says "One craft loses money at today's prices."
+- [ ] Hover an item: Parts at market price, Sells for, Profit per craft, Margin and Craft time · g/hr, the same as the Opportunities tooltip. Where making the parts earns more, "Making the parts too" appears as well.
+- [ ] With something short, the summary's second line says **Restock earns +N**, which is the profit per craft times the crafts Restock adds. With a losing item short: "(1 loses money)" in orange. When nothing is short, there's no second line. Both lines fit between **Plan full amounts** and **Restock**.
+
 ## Title bar button (v0.11.2)
 
 - [ ] Open a profession without TSM: the Subassembly button is where it was, just left of Blizzard's buttons.
