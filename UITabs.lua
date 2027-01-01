@@ -721,8 +721,8 @@ function ns.BuildListsPage(page, width)
   counted:SetPoint("TOPLEFT", 4, -30)
   counted:SetWidth(width - 8)
 
-  -- columns, right to left: remove, to make, on AH, have, target, profit per craft
-  local COLS = { { "make", 54 }, { "ah", 44 }, { "have", 44 }, { "target", 50 }, { "profit", 62 } }
+  -- columns, right to left: remove, to make, have (your auctions included), target, profit per craft
+  local COLS = { { "make", 54 }, { "have", 44 }, { "target", 50 }, { "profit", 100 } }
   local function placeColumns(parent, cells, removeW)
     local x = -removeW - 2
     for _, c in ipairs(COLS) do
@@ -737,7 +737,7 @@ function ns.BuildListsPage(page, width)
   header:SetPoint("TOPLEFT", 0, -46)
   local hcells = {}
   for _, c in ipairs(COLS) do hcells[c[1]] = W.Text(header, "GameFontNormalSmall", "RIGHT") end
-  hcells.make:SetText("To make"); hcells.ah:SetText("On AH"); hcells.have:SetText("Have"); hcells.target:SetText("Target")
+  hcells.make:SetText("To make"); hcells.have:SetText("Have"); hcells.target:SetText("Target")
   hcells.profit:SetText("Profit")
   local hname = W.Text(header, "GameFontNormalSmall")
   hname:SetPoint("LEFT", 4, 0)
@@ -758,7 +758,6 @@ function ns.BuildListsPage(page, width)
     row.remove = CreateFrame("Button", nil, row, "UIPanelCloseButton")
     row.remove:SetSize(18, 18); row.remove:SetPoint("RIGHT", 0, 0)
     row.make = W.Text(row, nil, "RIGHT")
-    row.ah = W.Text(row, nil, "RIGHT")
     row.have = W.Text(row, nil, "RIGHT")
     row.profit = W.Text(row, nil, "RIGHT")
     row.target = W.EditBox(row, 40, true)
@@ -794,8 +793,7 @@ function ns.BuildListsPage(page, width)
     row.profit:SetText(opp and opp.profit and ns.SignedMoney(opp.profit) or "")
     if not row.target:HasFocus() then row.target:SetText(r.target) end
     local s = r.stock
-    row.have:SetText(s.have)
-    row.ah:SetText(s.ah > 0 and s.ah or "|cff6f6a60-|r")
+    row.have:SetText(s.have + s.ah) -- what's on the AH counts toward the target like the rest
     local line = r.line
     local make
     if not line then
