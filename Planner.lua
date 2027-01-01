@@ -707,6 +707,38 @@ function Planner.Opportunities(ctx, recipes)
   return rows
 end
 
+-- Planner.Opportunities for these recipes only, keyed by recipeID. Each recipe is priced on its
+-- own, so a row here matches the Opportunities row for the same recipe and context.
+function Planner.OpportunitiesByRecipe(ctx, recipes)
+  local out = {}
+  for _, row in ipairs(Planner.Opportunities(ctx, recipes)) do out[row.recipeID] = row end
+  return out
+end
+
+-- What Restock would earn on a list. rows: { opp=, unit=, line= } as ListRows gives them (opp:
+-- the item's Opportunities row, unit: items per craft, line.add: items Restock adds). Returns
+-- { total=, crafts=, losing=, unpriced= }: the final craft's profit (as Opportunities counts it)
+-- times the crafts added, how many crafts that is, and how many of those items lose money or
+-- have no price (left out of the total).
+function Planner.ListProfit(rows)
+  local sum = { total = 0, crafts = 0, losing = 0, unpriced = 0 }
+  for _, row in ipairs(rows) do
+    local add = row.line and row.line.add or 0
+    if add > 0 then
+      local profit = row.opp and row.opp.profit
+      if profit then
+        local crafts = ceil(add / ((row.unit and row.unit > 0) and row.unit or 1) - 1e-9)
+        sum.total = sum.total + profit * crafts
+        sum.crafts = sum.crafts + crafts
+        if profit < 0 then sum.losing = sum.losing + 1 end
+      else
+        sum.unpriced = sum.unpriced + 1
+      end
+    end
+  end
+  return sum
+end
+
 -- ---------------------------------------------------------------------------------------------
 -- Lists: target stock
 -- ---------------------------------------------------------------------------------------------

@@ -453,6 +453,36 @@ check("existing plan already covers it: not raised", lua.eval("r6.add") == 0)
 check("over target: nothing", lua.eval("r7.short") == 0 and lua.eval("r7.add") == 0)
 check("full amount 40 at 1.5 = 27 crafts", lua.eval("r8.crafts") == 27)
 
+print("Lists: profit")
+lua.execute("""
+-- the list's recipes only (GUR, bronze smelt and the loss-making shaker), from one context
+LR = { [9269] = R[9269], [2659] = R[2659], [9002] = RS[9002] }
+byR = NS.Planner.OpportunitiesByRecipe(ctxS, LR)
+allS = {}; for id, r in pairs(R) do allS[id] = r end; allS[9002] = RS[9002]
+full = NS.Planner.Opportunities(ctxS, allS)
+-- rows as ListRows builds them: opp, unit (items per craft), line.add (items Restock adds)
+LP = NS.Planner.ListProfit({
+  { opp = byR[9269], unit = 1, line = { add = 3 } },   -- 3 crafts of GUR
+  { opp = byR[2659], unit = 2, line = { add = 8 } },   -- 4 smelts of 2 bars
+  { opp = byR[9002], unit = 1, line = { add = 2 } },   -- 2 shakers at a loss
+  { opp = byR[9269], unit = 1, line = { add = 0 } },   -- covered: not counted
+  { unit = 1, line = { add = 5 } },                    -- unpriced: not in the total
+  { opp = byR[9269], unit = 1 },                       -- no recipe line: not counted
+})
+LP0 = NS.Planner.ListProfit({})
+""")
+for rid in (9269, 2659, 9002):
+    same = all(lua.eval(f"byR[{rid}].{k}") == lua.eval(f"opp(full, {rid}).{k}")
+               for k in ("cost", "sell", "profit", "margin", "rate", "chainProfit"))
+    check(f"list figures for {rid} match Opportunities over every recipe", same)
+check("only the list's recipes are ranked", lua.eval("byR[3304]") is None)
+want = 3 * lua.eval("byR[9269].profit") + 4 * lua.eval("byR[2659].profit") + 2 * lua.eval("byR[9002].profit")
+check("Restock total = profit per craft x crafts added", lua.eval("LP.total") == want, (lua.eval("LP.total"), want))
+check("crafts counted: 3 + 4 + 2", lua.eval("LP.crafts") == 9, lua.eval("LP.crafts"))
+check("one item loses money", lua.eval("LP.losing") == 1, lua.eval("LP.losing"))
+check("one item unpriced, left out", lua.eval("LP.unpriced") == 1, lua.eval("LP.unpriced"))
+check("nothing to restock: total 0, no crafts", lua.eval("LP0.total") == 0 and lua.eval("LP0.crafts") == 0)
+
 print("Gather: taking materials in craft order while they fit")
 lua.execute(r"""
 STONE, ORE, BAR, PART, SPANNER, ALTCLOTH = 7912, 2776, 3577, 4400, 6219, 2592
